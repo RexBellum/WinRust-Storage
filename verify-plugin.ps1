@@ -16,8 +16,13 @@ try{
  }
  if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.0'){throw 'Missing plugin resources'}
  Write-Output 'Wrapper checks passed'
- cargo test --locked -p plugin-launcher --test installer-desktop --test install-selection --test ui-model --test cli-list --test install-preview
+ # The installer test targets also compile the launcher before its payload exists.
+ $previous=$env:WINRUST_STUB_PAYLOAD
+ try{
+ $env:WINRUST_STUB_PAYLOAD='1'
+ cargo test --release --locked -p plugin-launcher --test installer-desktop --test install-selection --test ui-model --test cli-list --test install-preview
  if($LASTEXITCODE){throw 'Installer tests failed'}
- cargo check --locked -p rust-explorer -p rust-shortcuts
+ }finally{$env:WINRUST_STUB_PAYLOAD=$previous}
+ cargo check --release --locked -p rust-explorer -p rust-shortcuts
  if($LASTEXITCODE){throw 'Explorer or shortcuts build failed'}
 }finally{Pop-Location}
