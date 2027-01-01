@@ -1,6 +1,6 @@
 # WinRust Storage 0.5 RC2 • Release verification
 
-**Private testing only.** The portable x64 app is unsigned by choice. It has not been uploaded to a public release channel. The optional WinRust installer integration remains experimental and is excluded from the portable package.
+**Public testing prerelease.** The portable Windows x64 build is unsigned. Run the standalone executable as a standard user. The experimental WinRust installer integration is excluded.
 
 ## Candidate changes
 
@@ -25,9 +25,9 @@ The lifecycle regression used 1,154 files with 65,808 logical bytes, a long Unic
 
 These are single runs of the scanner before the RC2 display changes. The same scan implementation was used in RC2. The standalone profiler measures scan time and process memory without a visible UI or a previously loaded map. Folder sums, extension totals and live totals agreed internally. These runs cover accessible entries and do not measure physical disk allocation or establish an SSD/HDD comparison. Media classification was unavailable. The rebuilt profiler also completed a compressed-file fixture and a 14,153-file application tree.
 
-## Remaining gates before public release
+## Remaining checks before a stable release
 
 - Run on a separate clean Windows installation under a standard account. Test Explorer, clipboard, Settings, assistive technology and actual cross-monitor movement.
 - Validate independently identified SSD and HDD volumes, hard links, junctions, cloud placeholders and disconnected shares. This environment denied test hard-link and junction creation.
 - Build the Cargo wrapper against WinRust v0.9.1 and validate the installer lifecycle in a disposable VM. Patch applicability was checked against the upstream files. Rust and an isolated Windows machine were unavailable here.
-- Review publisher rights, branding and third-party notices before public distribution. The developer package includes the upstream MIT notice for the integration patch. WinRust Storage is available under MIT or Apache-2.0 at your option. Both license texts are included. Publisher signing is deferred for private testing. Regenerate the hashes after any signing or rebuild.
+- Review publisher rights, branding and third-party notices before stable distribution. The developer package includes the upstream MIT notice for the integration patch. WinRust Storage is available under MIT or Apache-2.0 at your option. Both license texts are included. RC2 is unsigned. Regenerate the hashes after any signing or rebuild.
