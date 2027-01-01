@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Use a 15-byte fixture to check case folding, nested totals and filtered map behavior.
 $ErrorActionPreference='Stop'
 $fixture=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
 $child=New-Item -ItemType Directory -Path "$fixture\nested" -Force

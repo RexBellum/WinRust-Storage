@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// WinRust Storage | Native Windows scanner, interactive map and regression entry points.
+
 #include <condition_variable>
 #include <mutex>
 #include <unordered_map>
@@ -17,9 +20,15 @@
 #include <vector>
 #include <windows.h>
 using namespace std;
+
+// S holds UTF-16 text, U counts logical bytes, and V stores integer indices.
 using S = wstring;
 using U = unsigned long long;
 using V = vector<int>;
+
+// Scan model
+// The root is node 0. Parent and child indices survive vector reallocations.
+// A file stores its own length and a type index. A folder receives its total after enumeration.
 struct Item
 {
     S name;
@@ -29,11 +38,16 @@ struct Item
     V kids;
     int kind = -1;
 };
+
+// Registry estimates are independent of the measured bytes in the scanned tree.
 struct App
 {
     S name, publisher, path;
     U estimate;
 };
+
+// A worker builds a private result. The UI adopts it only after a successful scan.
+// The largest and review lists reference nodes rather than copying file paths.
 struct Data
 {
     vector<Item> nodes;
@@ -46,6 +60,8 @@ struct Data
 atomic<bool> stopScan;
 atomic<int> files;
 atomic<U> total;
+
+// Format display values in binary units. All arithmetic elsewhere uses integer bytes.
 S sizeText(U n)
 {
     double v = (double)n;
@@ -59,18 +75,25 @@ S sizeText(U n)
     swprintf_s(s, L"%.*f %s", i ? 2 : 0, v, L"B\0\0\0KiB\0MiB\0GiB\0TiB\0PiB" + i * 4);
     return s;
 }
+
+// Append one path component, preserving the separator already present on a drive root.
 S join(S a, const S &b)
 {
     if (!a.empty() && a.back() != L'\\')
         a += L'\\';
     return a + b;
 }
+
+// Prepare long local and UNC paths for Win32 without adding a second extended prefix.
 S extended(const S &p)
 {
     if (p.starts_with(L"\\\\?\\"))
         return p;
     return p.starts_with(L"\\\\") ? L"\\\\?\\UNC\\" + p.substr(2) : L"\\\\?\\" + p;
 }
+
+// Normalize the requested root before starting workers. Return a Windows error code
+// so a failed scan can leave the previous map intact.
 DWORD resolveFolder(S &p)
 {
     if (p.empty())
@@ -95,6 +118,8 @@ DWORD resolveFolder(S &p)
         return ERROR_DIRECTORY;
     return ERROR_SUCCESS;
 }
+
+// Reconstruct a path on demand. Storing only leaf names saves space on large volumes.
 S path(const Data &d, int i)
 {
     V ids;
@@ -105,17 +130,25 @@ S path(const Data &d, int i)
         s = join(move(s), d.nodes[*k].name);
     return s;
 }
+
+// Read a string or expanded string. Missing and oversized registry values yield empty text.
 S reg(HKEY key, const wchar_t *value)
 {
     wchar_t s[4096] = {};
     DWORD len = sizeof(s);
     return RegGetValueW(key, nullptr, value, RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ, nullptr, s, &len) == 0 ? s : L"";
 }
+
+// Treat unavailable DWORD values as zero, including unknown application sizes.
 DWORD number(HKEY key, const wchar_t *value)
 {
     DWORD v = 0, len = 4;
     return RegGetValueW(key, nullptr, value, RRF_RT_REG_DWORD, nullptr, &v, &len) == 0 ? v : 0;
 }
+
+// Application inventory
+// Read both registry views for the machine and current user. A registered uninstall
+// command indicates an app entry. The program never executes that command.
 void inventory(Data &d)
 {
     for (auto hive : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER})
@@ -149,6 +182,9 @@ void inventory(Data &d)
          [](auto &a, auto &b) { return a.estimate != b.estimate ? a.estimate > b.estimate : a.name < b.name; });
 }
 using KindMap = unordered_map<int, U>;
+
+// Preview type IDs share the order of Data::types. Each section holds only the
+// types present in one of the largest visible top-level groups.
 struct LiveTypes
 {
     vector<pair<S, U>> types;
@@ -157,6 +193,8 @@ struct LiveTypes
     vector<KindMap> sections;
 };
 int selectedType = -1, previewType = -1, previewOffset = 0;
+
+// A frame contains enough data to draw progress without exposing mutable scanner nodes.
 struct Preview
 {
     shared_ptr<LiveTypes> breakdown;
@@ -167,11 +205,19 @@ struct Preview
     int done = 0, found = 1, count = 0, skips = 0;
     bool sorting = false;
 };
+
+// Protect only the handoff of the latest frame. The UI copies a snapshot before drawing.
 mutex displayLock;
 Preview live;
 U began;
+
+// Parallel directory scan
+// Build a parent-first tree, publish bounded map previews, then aggregate directory sizes.
+// Start one scan at a time because cancellation and progress counters are shared.
 void scan(Data &d, S root)
 {
+    // The group identifies the first directory below the root. Files directly in the
+    // root are grouped separately so deep paths still contribute to a single preview block.
     struct Job
     {
         int id, group;
@@ -187,13 +233,17 @@ void scan(Data &d, S root)
     unordered_map<S, int> extensions;
     unordered_map<int, KindMap> groupTypes;
     unordered_map<int, U> sizes;
+    // Protect the queue, active worker count and tree mutations with the same lock.
+    // An empty queue means completion only once no worker can discover another directory.
     mutex gate;
     condition_variable ready;
     int active = 0, done = 0;
     bool failed = false;
     U nextFrame = 0;
     S last = root;
-    // Only merge under gate. No filesystem calls or drawing while holding it.
+    // Keep filesystem calls and drawing outside the merge lock.
+    // Publish at most one periodic update per 130 ms, plus the first data and final frame.
+    // The final call runs after all workers join. Earlier calls run inside the merge lock.
     auto publish = [&](bool sorting) {
         U now = GetTickCount64();
         if (!sorting && now < nextFrame)
@@ -214,6 +264,7 @@ void scan(Data &d, S root)
                 top.emplace_back(n, id);
         auto limit = min<size_t>(32, top.size());
         partial_sort(top.begin(), top.begin() + limit, top.end(), greater<>());
+        // Subtract the visible groups from the total so the Other block accounts for the remainder.
         U rest = frame.bytes;
         for (size_t i = 0; i < limit; i++)
         {
@@ -241,6 +292,8 @@ void scan(Data &d, S root)
         lock_guard lock(displayLock);
         live = move(frame);
     };
+    // Workers take one directory at a time and enumerate outside the lock. Local batches
+    // limit contention while still showing progress inside a very large directory.
     auto work = [&] {
         try
         {
@@ -259,11 +312,13 @@ void scan(Data &d, S root)
                     ++active;
                 }
                 int skipped = 0;
+                // Commit a batch as a unit. Only the last batch retires this directory from active work.
                 auto merge = [&](bool finished) {
                     lock_guard lock(gate);
                     U bytes = 0;
                     int count = 0;
                     bool spawned = false;
+                    // Append parents before their children. The final reverse pass depends on this ordering.
                     for (auto &entry : batch)
                     {
                         int j = int(a.size());
@@ -347,6 +402,7 @@ void scan(Data &d, S root)
                         auto n = fd.cFileName;
                         if (n[0] == L'.' && (!n[1] || (n[1] == L'.' && !n[2])))
                             continue;
+                        // Skip nested links and junctions to avoid cycles or crossing into another tree.
                         if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
                         {
                             ++skipped;
@@ -376,6 +432,8 @@ void scan(Data &d, S root)
         }
     };
     {
+        // The calling thread also scans. Leaving this scope joins the remaining workers
+        // before the final sort reads their results.
         vector<jthread> pool;
         unsigned threads = clamp(thread::hardware_concurrency(), 2u, 6u);
         for (unsigned i = 1; i < threads; i++)
@@ -389,6 +447,7 @@ void scan(Data &d, S root)
     if (stopScan)
         return;
     publish(true);
+    // Walk backwards so every child has a final size before its parent sorts and sums it.
     auto bySize = [&](int i, int j) { return a[i].bytes > a[j].bytes; };
     for (int i = int(a.size()) - 1; i >= 0 && !stopScan; --i)
     {
@@ -400,29 +459,43 @@ void scan(Data &d, S root)
     if (stopScan)
         return;
     auto end = d.largest.begin() + min<size_t>(1000, d.largest.size());
+    // Only the first 1,000 files are displayed. Avoid sorting the rest of the volume.
     partial_sort(d.largest.begin(), end, d.largest.end(), bySize);
     d.largest.erase(end, d.largest.end());
     sort(d.review.begin(), d.review.end(), bySize);
 }
 
+// Window state and coordinates
+// The UI thread owns the displayed result. Screen pixels are converted to the same
+// 96-DPI coordinate system used by the layout and hit-testing functions.
 HWND win;
 int screenDpi = 96, paintDpi = 96, focusHit = -1;
+
+// Convert a layout distance to physical pixels for Windows APIs.
 int px(int x)
 {
     return MulDiv(x, paintDpi, 96);
 }
+
+// Convert a physical distance back to layout units at the current drawing scale.
 int dip(int x)
 {
     return MulDiv(x, 96, paintDpi);
 }
+
+// Convert both coordinates after Windows has translated them to client space.
 POINT logical(POINT p)
 {
     return {dip(p.x), dip(p.y)};
 }
+
+// Return client pixels before converting a popup position to screen coordinates.
 POINT pixels(POINT p)
 {
     return {px(p.x), px(p.y)};
 }
+
+// Unpack signed mouse coordinates. Dragging outside the client area can produce negatives.
 POINT mousePoint(LPARAM l)
 {
     return logical({(short)LOWORD(l), (short)HIWORD(l)});
@@ -430,18 +503,28 @@ POINT mousePoint(LPARAM l)
 
 unique_ptr<Data> dataSet = make_unique<Data>();
 thread worker;
+
+// The worker publishes this pointer before setting resultReady. The UI joins the worker
+// before taking ownership, even when the timer delivers the completion notification.
 unique_ptr<Data> completedScan;
 atomic<bool> resultReady = false;
 void resetInteraction();
 
 bool busy = false, appsBusy = false;
+
+// Page IDs follow the original tab order. Page 2 was merged into the disk map.
+// current indexes nodes, chosen indexes apps, and hover indexes the current hit list.
 int page = 0, current = 0, scroll = 0, rows = 0, hover = -1, chosen = -1;
 S status = L"Choose a drive or folder to see what takes up space.", filter;
 V visibleApps;
+
+// Queue a repaint so several input events can share a frame.
 void redraw()
 {
     InvalidateRect(win, nullptr, FALSE);
 }
+
+// Filter the inventory by name or publisher. Reset selection to avoid acting on a hidden row.
 void refreshApps()
 {
     visibleApps.clear();
@@ -456,6 +539,9 @@ void refreshApps()
     chosen = -1;
     scroll = 0;
 }
+
+// An empty path requests the application inventory. Otherwise launch a disk scan.
+// Keep the last good result visible to the UI until the replacement is ready.
 void start(S p)
 {
     if (busy)
@@ -508,11 +594,15 @@ void start(S p)
     }
     redraw();
 }
+
+// Open a Windows Settings page. Windows handles any subsequent app removal.
 void openSettings(const wchar_t *uri)
 {
     if ((INT_PTR)ShellExecuteW(win, L"open", uri, nullptr, nullptr, SW_SHOWNORMAL) <= 32)
         MessageBoxW(win, L"Windows could not open Settings.", L"Storage", MB_OK);
 }
+
+// Ask the shell to select the item in its containing folder without launching the file.
 void reveal(S p)
 {
     PIDLIST_ABSOLUTE id = ILCreateFromPathW(p.c_str());
@@ -520,6 +610,8 @@ void reveal(S p)
         MessageBoxW(win, L"Could not show this item in Explorer.", L"Storage", MB_OK);
     ILFree(id);
 }
+
+// Restrict the folder picker to filesystem paths the directory scanner can enumerate.
 void choose()
 {
     IFileOpenDialog *dlg = nullptr;
@@ -551,6 +643,10 @@ C colors[] = {RGB(26, 116, 111), RGB(52, 84, 147), RGB(121, 77, 147), RGB(147, 7
               RGB(44, 105, 139), RGB(83, 98, 151), RGB(135, 97, 47)};
 HDC dc;
 HFONT fonts[4];
+
+// Drawing and interaction
+// Each paint builds an ordered list of actionable rectangles. The meaning of id
+// depends on action, for example a node, extension, application or tab index.
 struct Hit
 {
     RECT r;
@@ -558,6 +654,8 @@ struct Hit
     S hint;
 };
 vector<Hit> hits;
+
+// Discard rectangles belonging to a previous frame before a view or scan changes.
 void resetInteraction()
 {
     hits.clear();
@@ -583,23 +681,31 @@ enum
     PickType,
     Options
 };
+
+// Fill a rectangle and release the short-lived GDI brush.
 void box(RECT r, C c)
 {
     auto b = CreateSolidBrush(c);
     FillRect(dc, &r, b);
     DeleteObject(b);
 }
+
+// Draw a single clipped line. Treat ampersands in file names as literal characters.
 void label(RECT r, S t, C c = ink, int f = 0, int align = DT_LEFT)
 {
     SelectObject(dc, fonts[f]);
     SetTextColor(dc, c);
     DrawTextW(dc, t.c_str(), -1, &r, align | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 }
+
+// Register a target in draw order and tell the caller whether to paint its hover state.
 bool hit(RECT r, int act, int i = 0, S hint = L"")
 {
     hits.push_back({r, act, i, hint});
     return hover == (int)hits.size() - 1;
 }
+
+// Use a shared rectangle for both rendering and pointer input.
 void button(int x, int y, int w, S t, int act, int id = 0, bool accent = false)
 {
     RECT r{x, y, x + w, y + 36};
@@ -608,6 +714,9 @@ void button(int x, int y, int w, S t, int act, int id = 0, bool accent = false)
     label(r, t, accent ? bg : ink, 1, DT_CENTER);
 }
 S digits(U);
+
+// This structure is saved as a binary registry value. Version the value name if its
+// layout changes. Each pane orientation remembers its own divider percentage.
 struct LayoutPrefs
 {
     DWORD stacked = 0, across = 44, down = 40, tiles = 0;
@@ -623,6 +732,8 @@ struct LayoutPrefs
 bool dragSplit = false, testingUI = false;
 RECT mapArea{}, divider{}, listArea{};
 constexpr auto layoutKey = L"Software\\Bellum Labs\\WinRust Storage";
+
+// Accept only a complete, validated settings record. Otherwise keep the defaults.
 void loadLayout()
 {
     LayoutPrefs saved;
@@ -632,6 +743,8 @@ void loadLayout()
         len == sizeof(saved) && saved.valid())
         layout = saved;
 }
+
+// Persist layout choices only. Automated UI tests must leave user preferences alone.
 void saveLayout()
 {
     if (!testingUI &&
@@ -639,6 +752,8 @@ void saveLayout()
         status = L"Layout changed for this session. Windows could not save the preference.";
 }
 constexpr C accent = RGB(93, 235, 196), strong = RGB(14, 115, 99), faded = RGB(35, 43, 55);
+
+// Keep small nonzero matches distinguishable from zero and partial matches from 100%.
 S percent(U value, U sum)
 {
     if (!value || !sum)
@@ -654,6 +769,9 @@ S percent(U value, U sum)
     swprintf_s(b, L"%.1f%%", x);
     return b;
 }
+
+// File type panel
+// Cache the current folder breakdown separately from the scan-wide selected-type totals.
 struct TypeView
 {
     int folder = -1, offset = 0, cached = -2;
@@ -663,10 +781,15 @@ struct TypeView
 TypeView tv;
 RECT typeArea{};
 S typeQuery;
+
+// Reserve the right rail for file types before dividing the remaining area into panes.
 int contentWidth(int w)
 {
     return w - clamp(w / 5, 216, 294) - 14;
 }
+
+// Changing folders rebuilds the ranked extension list. Changing the selected extension
+// recomputes matching bytes once for the whole tree so navigation can reuse them.
 void prepareTypes()
 {
     auto &d = *dataSet;
@@ -733,11 +856,16 @@ void prepareTypes()
     }
 }
 vector<U> liveMatch;
+
+// Preview IDs index visible groups. Completed-map IDs index the full scan tree.
 U matchAt(int i, bool preview = false)
 {
     auto &v = preview ? liveMatch : tv.matched;
     return i >= 0 && i < int(v.size()) ? v[i] : 0;
 }
+
+// Use the same panel for live and completed results. Ranking and search change row
+// order, so bind each click to the underlying type ID instead of the row number.
 void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &order, const vector<U> &totals, U sum,
                int active, int &offset)
 {
@@ -823,6 +951,7 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
     }
 }
 
+// Compute nonoverlapping list, divider and map rectangles, preserving usable pane minimums.
 void arrange(int w, int h, int top)
 {
     const int gap = 18;
@@ -852,6 +981,8 @@ void arrange(int w, int h, int top)
     else
         box({x - 2, y - 32, x + 2, y + 32}, dragSplit ? mint : muted);
 }
+
+// Convert the pointer position to a percentage so the layout survives window resizing.
 void moveSplit(POINT p)
 {
     RECT client;
@@ -864,6 +995,8 @@ void moveSplit(POINT p)
     hover = -1;
     redraw();
 }
+
+// Offer independent choices for pane placement and the direction of treemap splits.
 void layoutMenu(POINT pt)
 {
     HMENU menu = CreatePopupMenu();
@@ -893,7 +1026,11 @@ void layoutMenu(POINT pt)
     hover = -1;
     redraw();
 }
+
+// Remember the parent node and scroll offset on descent so Up restores the previous row.
 vector<pair<int, int>> historyRows;
+
+// On success the clipboard takes ownership of the movable buffer. Free it on failure.
 bool clipboardText(const S &s)
 {
     SIZE_T bytes = (s.size() + 1) * sizeof(wchar_t);
@@ -920,6 +1057,8 @@ bool clipboardText(const S &s)
     return ok;
 }
 void run(int, int);
+
+// Build the native menu from the item kind and which navigation actions are possible.
 HMENU itemCommands(bool dir, int id)
 {
     HMENU m = CreatePopupMenu();
@@ -937,6 +1076,9 @@ HMENU itemCommands(bool dir, int id)
         AppendMenuW(m, MF_STRING, 8, L"Return to scan root");
     return m;
 }
+
+// The native popup runs a nested message loop. Recheck the active dataset before
+// using the selected node because another scan can finish while the menu is open.
 void itemMenu(int id, POINT pt)
 {
     if (busy || id < 0 || id >= int(dataSet->nodes.size()))
@@ -981,6 +1123,9 @@ void itemMenu(int id, POINT pt)
     redraw();
 }
 
+// Treemap rendering
+// Split the size-ranked range near half its bytes and assign space in proportion to size.
+// The highlight changes fill, never geometry. Preview blocks do not navigate.
 void treemap(const V &ids, int l, int r, U sum, RECT b, const vector<Item> *preview = nullptr)
 {
     if (l >= r || !sum || b.right - b.left < 5 || b.bottom - b.top < 5)
@@ -1037,6 +1182,8 @@ void treemap(const V &ids, int l, int r, U sum, RECT b, const vector<Item> *prev
     treemap(ids, l, m, s, p, preview);
     treemap(ids, m, r, sum - s, q, preview);
 }
+
+// Group decimal digits for the file counters and details view.
 S digits(U v)
 {
     S t = to_wstring(v);
@@ -1044,12 +1191,17 @@ S digits(U v)
         t.insert(i, L",");
     return t;
 }
+
+// Show elapsed time in minutes and seconds from the monotonic scan clock.
 S durationText(U ms)
 {
     wchar_t s[80];
     swprintf_s(s, L"%02llu:%02llu", ms / 60000, (ms / 1000) % 60);
     return s;
 }
+
+// Copy the latest published frame, then paint without holding the scanner lock.
+// The unknown number of undiscovered directories makes progress indeterminate.
 void drawLive(int w, int h)
 {
     Preview p;
@@ -1128,6 +1280,7 @@ void drawLive(int w, int h)
           muted, 0, DT_LEFT | DT_PATH_ELLIPSIS);
 }
 
+// Return the size of the active view after filtering for scrollbar calculations.
 int countRows()
 {
     auto &d = *dataSet;
@@ -1140,6 +1293,8 @@ int countRows()
 
                              : d.review.size());
 }
+
+// Rebuild visible targets every frame. Live disk scans replace the normal tab content.
 void paint(int w, int h)
 {
     hits.clear();
@@ -1316,6 +1471,7 @@ void paint(int w, int h)
               DT_RIGHT);
 }
 
+// Search back to front so an options button wins over the row underneath it.
 int at(POINT p)
 {
     for (int i = (int)hits.size() - 1; i >= 0; i--)
@@ -1323,6 +1479,8 @@ int at(POINT p)
             return i;
     return -1;
 }
+
+// Dispatch an action already resolved from a hit target or keyboard shortcut.
 void run(int act, int id)
 {
     auto &d = *dataSet;
@@ -1418,6 +1576,8 @@ void run(int act, int id)
     hits.clear();
     redraw();
 }
+
+// Scale the drawing context and restore its original mapping before the bitmap is copied.
 void renderClient(int w, int h)
 {
     // Layout is in 96-DPI units, clipped to a usable size on compact displays.
@@ -1435,6 +1595,10 @@ void renderClient(int w, int h)
     }
     RestoreDC(dc, state);
 }
+
+// Window message handling
+// Keep user input and drawing on the UI thread. Workers signal completion through
+// WM_APP + 1, with WM_TIMER as a fallback if the notification cannot be posted.
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 {
     switch (msg)
@@ -1459,6 +1623,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             return 0;
         }
         [[fallthrough]];
+    // A delayed message can arrive after timer completion. Consume each result only once.
     case WM_APP + 1: {
         if (!busy || !worker.joinable() || !resultReady.load(memory_order_acquire))
             return 0;
@@ -1795,6 +1960,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    // Render into a temporary bitmap to reduce flicker. Fall back to the window DC if allocation fails.
     case WM_PAINT: {
         PAINTSTRUCT ps;
         auto out = BeginPaint(hwnd, &ps);
@@ -1838,6 +2004,10 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
     }
     return DefWindowProcW(hwnd, msg, w, l);
 }
+
+// Shared entry point and automated checks
+// Standalone Win32 and Cargo builds both enter here. Test modes use the same scanner
+// and window handlers as interactive sessions and report failures through exit codes.
 extern "C" int storage_main()
 {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1846,6 +2016,7 @@ extern "C" int storage_main()
     auto args = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!args)
         return 1;
+    // Check scan totals against the 15-byte tree created by test.ps1.
     if (argc >= 3 && S(args[1]) == L"--test")
     {
         Data d;
@@ -1880,6 +2051,7 @@ extern "C" int storage_main()
     BOOL dark = TRUE;
     DwmSetWindowAttribute(win, 20, &dark, sizeof(dark));
     DragAcceptFiles(win, TRUE);
+    // Exercise scaled input and both pane layouts using offscreen frames on hosted runners.
     if (argc == 2 && S(args[1]) == L"--display-test")
     {
         testingUI = true;
@@ -1941,6 +2113,7 @@ extern "C" int storage_main()
         }
         return 56;
     }
+    // Drive the real message loop against the larger fixture created by regression.ps1.
     if (argc == 3 && S(args[1]) == L"--regression")
     {
         testingUI = true;
@@ -2044,6 +2217,7 @@ extern "C" int storage_main()
         return IsWindow(win) ? 50 : 0;
     }
 
+    // Interrupt one scan and verify a second scan starts with clean counters.
     if (argc == 3 && S(args[1]) == L"--cancel-test")
     {
         Data d;
@@ -2060,6 +2234,7 @@ extern "C" int storage_main()
         scan(again, args[2]);
         return live.sorting && !again.nodes.empty() && again.nodes[0].bytes == total && files > 0 ? 0 : 8;
     }
+    // Sample intermediate frames and reconcile the last frame with the completed tree.
     if (argc == 3 && S(args[1]) == L"--live-test")
     {
         began = GetTickCount64();
@@ -2098,6 +2273,7 @@ extern "C" int storage_main()
              live.done == live.found;
         return ok && frames > 0 ? 0 : 5;
     }
+    // Check navigation and divider dragging across both pane orientations and all tile modes.
     if (argc == 2 && S(args[1]) == L"--navigation-test")
     {
         testingUI = true;
@@ -2141,6 +2317,7 @@ extern "C" int storage_main()
         run(Up, 0);
         return scroll == 7 ? 0 : 15;
     }
+    // Check case folding, nested matches, live selection, clearing and keyboard search.
     if (argc == 3 && S(args[1]) == L"--types-test")
     {
         testingUI = true;
@@ -2219,6 +2396,7 @@ extern "C" int storage_main()
         return 0;
     }
 
+    // Render all four pages using synthetic data without scanning a real drive.
     if (argc == 2 && S(args[1]) == L"--smoke")
     {
         Data d;
@@ -2260,6 +2438,8 @@ extern "C" int storage_main()
     return 0;
 }
 #ifndef CARGO_PLUGIN
+
+// The standalone executable supplies its own Windows entry point. Cargo uses main.rs.
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
     return storage_main();

@@ -1,6 +1,8 @@
 [package]
 name = "winrust-storage"
 version = "0.5.0-rc.2"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/RexBellum/WinRust-Storage"
 edition = "2024"
 build = "build.rs"
 

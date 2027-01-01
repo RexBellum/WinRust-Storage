@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Check the Cargo entry point in an already patched checkout without installing WinRust.
 param([Parameter(Mandatory)][string]$Checkout)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Checkout).Path

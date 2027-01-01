@@ -24,3 +24,7 @@ Cleanup review is read-only. Applications uses desktop uninstall records and pub
 The app remembers layout preferences under HKCU\Software\Bellum Labs\WinRust Storage. To stop using it, close it and remove the extracted files. Reset layout restores the defaults.
 
 This build is for private evaluation. It is an independent project and is not an official WinRust distribution. See RELEASE.md for test coverage. The supplied SHA-256 checksum detects accidental changes and does not authenticate the publisher.
+
+## License
+
+Choose the MIT License or Apache License 2.0. See LICENSE-MIT and LICENSE-APACHE. WinRust-MIT.txt preserves the upstream notice.

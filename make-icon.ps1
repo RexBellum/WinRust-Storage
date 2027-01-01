@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Draw each icon at its target size and assemble PNG frames into a Windows ICO directory.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 $icons=@()

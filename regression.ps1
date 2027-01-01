@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Exercise the real window and scan lifecycle with a known tree, including long Unicode paths.
 $ErrorActionPreference='Stop'
 $base=[IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $name='WinRust-test-'+[guid]::NewGuid().ToString('N')
@@ -7,9 +9,11 @@ if([IO.Path]::GetFileName($fixture) -ne $name -or (Test-Path -LiteralPath $fixtu
 try {
  [void][IO.Directory]::CreateDirectory("$fixture\empty")
  [IO.File]::WriteAllBytes("$fixture\empty.bin",[byte[]]::new(0))
+ # Exceed the 1,000-file ranking limit and span multiple 512-entry scanner batches.
  for($i=0;$i -lt 1088;$i++){
   [IO.File]::WriteAllBytes("$fixture\file-$i.BIN",[byte[]]::new(60))
  }
+ # Force the live map to combine folders beyond its 32 largest blocks.
  for($i=0;$i -lt 64;$i++){
   $folder=Join-Path $fixture "group $i"
   [void][IO.Directory]::CreateDirectory($folder)

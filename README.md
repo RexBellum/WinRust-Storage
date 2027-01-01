@@ -1,39 +1,131 @@
 # WinRust Storage
 
-**Windows x64 · 0.5.0-rc.2 · Bellum Labs**
+[![Windows x64 build and tests](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml/badge.svg)](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml)
 
-Explore disk usage with a live treemap, drill into folders and highlight an extension to see how much space it occupies in each block. The app also lists large files, cleanup candidates and registered desktop applications.
+**Bellum Labs · Windows x64 · 0.5.0-rc.2 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
 
-WinRust Storage is an independent add-on for [WinRust](https://github.com/HuhDept/WinRust). The standalone C++20 / Win32 app works without replacing the Windows shell. The optional Cargo wrapper and installer patch target WinRust **v0.9.1** and are experimental. A stock WinRust installation cannot load this repository directly.
+Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
-## Build on Windows
+**Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter of its block fills with teal. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
-Install Visual Studio 2022 with Desktop development with C++, a Windows SDK and PowerShell 7. Use an x64 Developer PowerShell for Visual Studio, or use the default Community installation path.
+[Build](#build-and-run) · [Controls](#controls) · [How scanning works](#how-scanning-works) · [Tests](#tests-and-profiling) · [WinRust integration](#experimental-winrust-integration) · [License](#license)
+
+## Project status
+
+The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The optional Rust wrapper and installer patch target **WinRust v0.9.1**. That integration still needs an end-to-end installer test.
+
+RC2 is an unsigned evaluation build. This repository contains the source and build scripts. CI verifies packages without publishing download assets. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+
+## Build and run
+
+Use 64-bit Windows, Git, Visual Studio 2022 with **Desktop development with C++**, and a Windows SDK containing `rc.exe`. Use PowerShell 7 for the test and packaging scripts. The standalone build does not require Rust.
+
+Open an **x64 Developer PowerShell** for Visual Studio. The scripts also look for the default Visual Studio 2022 Community installation.
 
 ~~~powershell
 git clone https://github.com/RexBellum/WinRust-Storage.git
-cd WinRust-Storage
+Set-Location WinRust-Storage
 .\build.cmd
 .\winrust-storage.exe
 ~~~
 
-The app runs as a standard user. Choose a drive, drag in a folder or use Ctrl+O. See the [user guide](GUIDE.md) for keyboard controls, highlighting and layout options.
+To open a particular location, pass its path as the first argument.
 
-## Test and package
+~~~powershell
+.\winrust-storage.exe "$env:USERPROFILE\Downloads"
+~~~
+
+If you already have a portable ZIP, extract it and run `winrust-storage.exe` as a standard user. Compare the output of `Get-FileHash .\winrust-storage.exe -Algorithm SHA256` with the bundled `SHA256SUMS.txt` to check for accidental changes. The checksum does not establish who signed or supplied the package.
+
+## Explore a scan
+
+Choose a drive button, select **Scan folder**, or drag a folder onto the window. During discovery, the map updates alongside the file count, total logical size, average files per second and elapsed time. The activity bar moves while the scanner discovers more directories. The pending count can grow as new branches appear.
+
+| View | What to look for |
+| --- | --- |
+| Disk map | The immediate children of the current folder, ranked by size. The file-type panel includes all descendants. |
+| Largest files | Up to 1,000 files across the entire scan. Click a file to reveal it in Explorer. |
+| Applications | Registered desktop applications with publisher size estimates. Select an entry to scan its recorded install location when available. |
+| Cleanup review | Files ending in `.tmp`, `.bak`, `.log`, `.dmp` or `.old`. These are candidates for inspection and may still be needed. |
+
+**Cleanup is read-only.** The application does not delete the flagged files. **Uninstall via Settings** offers to copy an app name and opens Windows Installed Apps. Verify the publisher and complete any removal in Windows. The scanner never runs a registry uninstall command.
+
+### Controls
+
+| Action | Mouse or keyboard |
+| --- | --- |
+| Choose a folder or refresh | Ctrl+O or F5 |
+| Switch between the four views | Ctrl+1 through Ctrl+4 |
+| Enter a folder or reveal a file | Left-click its row or block |
+| Go up and restore the previous scroll position | Right-click the completed map or press Backspace with an empty search |
+| Show item options | Ctrl-click a block, right-click a row or use the three-dot button |
+| Highlight a file type | Click an extension. After scanning, type part of an extension and press Enter for the first visible match. |
+| Clear a highlight | Click the selected type again or use **Clear**. After scanning, Esc clears the search first, then the selection. |
+| Cancel an active scan | Esc or **Cancel scan**. The last completed result is retained. |
+| Move through visible controls | Tab, Shift+Tab and Enter |
+| Change the layout | Ctrl+L switches orientation. Drag the divider or open **Layout** for tile directions and reset. |
+
+The file-type list scrolls independently under the mouse. Hover over a block to inspect its size. A thin outline identifies a matching folder even when the highlighted portion is small. Very small blocks can disappear at the current zoom level. Their rows remain accessible in the list.
+
+## How scanning works
+
+1. **Discover.** Up to six workers enumerate directories with Win32 APIs. They collect entries locally and merge batches into an indexed tree. A parent always receives a lower index than its children.
+2. **Preview.** Workers publish snapshots about every 130 ms while results arrive. The map groups files directly under the root together and combines groups beyond the largest 32 into **Other folders**. The UI reads snapshots without traversing the moving tree.
+3. **Finish.** Once the workers join, a reverse pass accumulates each child's logical bytes into its parent. A partial sort selects the largest files. The UI adopts the completed tree only on success.
+4. **Explore.** Changing folders recomputes the local extension ranking. Choosing a type builds a cache of matching bytes for every node. Navigating through that selection requires no new scan.
+
+### Interpreting totals
+
+- The scanner adds **logical file lengths**. Compressed, sparse and hard-linked files can make totals differ from Windows' allocated space. Each hard-linked name can contribute its full size.
+- Nested reparse points, including many links and cloud placeholders, are skipped. Inaccessible entries and enumeration failures contribute to the skipped count. Skips can hide entire subtrees.
+- Extension matching uses the final suffix and ignores case. A file without a dot appears under **No extension**. The app does not inspect contents to identify formats.
+- This is a snapshot of a changing filesystem. Rescan after moving or removing files. Cancellation may wait for an outstanding filesystem call.
+- Application sizes come from publisher estimates. Install folders can contain shared content, and some Store apps or portable tools may be absent from the inventory.
+
+## Tests and profiling
+
+Run the following from the repository root after building.
 
 ~~~powershell
 .\test.ps1
 .\regression.ps1
+.\profile.cmd
+.\profile.exe "$env:USERPROFILE\Downloads"
+~~~
+
+| Check | Coverage |
+| --- | --- |
+| [Core tests](test.ps1) | Known byte totals, extension selection, hidden rendering, map navigation, pane layouts and simulated DPI changes |
+| [Regression tests](regression.ps1) | A generated 1,154-file fixture, long Unicode paths, ranking limits, failed rescans, cancellation, resizing and shutdown |
+| [Profiler](profile.cpp) | One scan, aggregate timings, peak process working set and consistency checks across folders, extensions and progress totals |
+| [Windows workflow](.github/workflows/windows.yml) | MSVC build, core tests, lifecycle regression and verification of freshly extracted packages |
+
+For timing-sensitive checks, use a large tree that takes at least a few tenths of a second to scan. The GUI executable returns an exit code. PowerShell's `Start-Process` lets you wait for it.
+
+~~~powershell
+$root = 'C:\Program Files'
+foreach ($mode in '--live-test', '--cancel-test') {
+    $p = Start-Process .\winrust-storage.exe -ArgumentList "$mode `"$root`"" -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw "$mode failed with exit code $($p.ExitCode)" }
+}
+~~~
+
+## Package a local build
+
+~~~powershell
 .\package.ps1
 ~~~
 
-The package script verifies the extracted portable build and writes local archives to the outputs directory. RC2 is unsigned. This repository does not publish binaries automatically.
+The script checks the executable version, builds two archives under `outputs\`, extracts both and verifies the license files. It runs the portable verification suite against the extracted executable. Existing local ZIPs with the same version are replaced.
 
-For performance measurements, run .\profile.cmd and then .\profile.exe with an absolute directory or drive path. It prints aggregate results. File sizes are logical bytes. Hard links can count more than once, and inaccessible entries and nested reparse points are skipped.
+- **Portable** includes the executable, [user guide](GUIDE.md), release notes, checksum and notices.
+- **Developer** contains the source, icon resources, tests, packaging scripts, integration patch and notices.
 
-## WinRust integration
+To verify an extracted portable copy on another Windows system, run `.\verify-private.ps1 -PortableDirectory 'C:\path\to\extracted-folder'` from the developer kit.
 
-Use a separate clean checkout of the supported tag with stable Rust for Windows MSVC installed.
+## Experimental WinRust integration
+
+The existing installer does not discover a copied executable. The integration patch registers a Cargo workspace member and adds payload, installer, shortcut and removal hooks. Use a **separate clean clone** of the supported tag and stable Rust with the x64 MSVC toolchain.
 
 ~~~powershell
 git clone --branch v0.9.1 --depth 1 https://github.com/HuhDept/WinRust.git WinRust-091
@@ -41,8 +133,28 @@ git clone --branch v0.9.1 --depth 1 https://github.com/HuhDept/WinRust.git WinRu
 .\verify-plugin.ps1 -Checkout .\WinRust-091
 ~~~
 
-The first script modifies the supplied checkout. The second builds and tests the wrapper. Neither installs the shell. Installer validation in an isolated Windows VM is still pending. See [release verification](RELEASE.md) for test coverage and open checks.
+The first script checks the tag and working tree, checks the patch, then edits the clone and copies the component sources and notices. The second builds the wrapper with Cargo and runs smoke, navigation and display checks. Neither script installs WinRust. Test installation, upgrade and removal in an isolated Windows VM before distributing an integrated installer.
+
+## Source guide
+
+| Files | Responsibility |
+| --- | --- |
+| [storage.cpp](storage.cpp) | Scan model, worker queue, preview snapshots, treemap layout, file-type cache, Win32 messages and test entry points |
+| [build.cmd](build.cmd), [storage.rc](storage.rc), [make-icon.ps1](make-icon.ps1) | Standalone MSVC build, Windows metadata and generation of the multiresolution icon |
+| [main.rs](main.rs), [build.rs](build.rs), [Cargo.toml](Cargo.toml) | Optional Rust entry point and compilation of the shared native code |
+| [winrust.patch](winrust.patch), [integrate.ps1](integrate.ps1), [verify-plugin.ps1](verify-plugin.ps1) | Upstream workspace changes and wrapper checks |
+| [package.ps1](package.ps1), [verify-private.ps1](verify-private.ps1) | Local distribution assembly and verification |
+
+## Troubleshooting and contributions
+
+- **Missing compiler or resource compiler.** Open the x64 Developer PowerShell and check `Get-Command cl.exe, rc.exe`. Install the C++ workload and Windows SDK if needed.
+- **Failed scan.** Read the Windows error in the status bar. Try an accessible subfolder and check whether a removable drive or share is still available.
+- **Unexpected layout.** Choose **Layout → Reset layout**. The app stores pane preferences under `HKCU\Software\Bellum Labs\WinRust Storage`. Removing the extracted folder leaves those preferences in place.
+
+[Open an issue](https://github.com/RexBellum/WinRust-Storage/issues) with your Windows build, app version, reproduction steps and expected result. Redact personal paths and filenames from screenshots. For code changes, keep the pull request focused, describe the behavior and include the tests you ran. Changes to the map should cover both pane orientations.
 
 ## License
 
-See the [GNU GPL v3 license](LICENSE). The integration patch includes context from WinRust, credited in [WinRust-MIT.txt](WinRust-MIT.txt).
+WinRust Storage is available under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), **at your option**. The SPDX expression is `MIT OR Apache-2.0`.
+
+The integration patch incorporates context from [HuhDept/WinRust](https://github.com/HuhDept/WinRust). Its original [MIT notice](WinRust-MIT.txt) is preserved. WinRust Storage is maintained independently by Bellum Labs.
