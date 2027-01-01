@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 ; Independent current-user installation. The upstream installer owns a different path.
-#define AppVersion "0.9.0"
+#define AppVersion "0.9.3"
 [Setup]
 AppId=BellumLabs.WinRustStorage
 AppName=WinRust Storage

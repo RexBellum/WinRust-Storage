@@ -692,8 +692,8 @@ using C = COLORREF;
 C actionText = RGB(10, 16, 24);
 C bg = RGB(15, 19, 25), panel = RGB(25, 31, 40), muted = RGB(160, 175, 192), ink = RGB(242, 247, 253),
   mint = RGB(99, 227, 191), hot = RGB(44, 59, 73);
-C colors[] = {RGB(26, 116, 111), RGB(52, 84, 147), RGB(121, 77, 147), RGB(147, 79, 57),
-              RGB(44, 105, 139), RGB(83, 98, 151), RGB(135, 97, 47)};
+C colors[] = {RGB(22, 116, 117), RGB(62, 90, 166), RGB(119, 73, 161), RGB(166, 78, 65),
+              RGB(24, 107, 151), RGB(81, 91, 153), RGB(144, 99, 40)};
 HDC dc;
 // One display-compatible surface per role. Never delete a selected GDI bitmap.
 struct Surface
@@ -865,7 +865,7 @@ void saveLayout()
         RegSetKeyValueW(HKEY_CURRENT_USER, layoutKey, L"Layout1", REG_BINARY, &layout, sizeof(layout)) != ERROR_SUCCESS)
         status = L"Layout changed for this session. Windows could not save the preference.";
 }
-C accent = RGB(93, 235, 196), strong = RGB(14, 115, 99), faded = RGB(35, 43, 55);
+C accent = RGB(93, 235, 196), faded = RGB(35, 43, 55);
 
 // Keep small nonzero matches distinguishable from zero and partial matches from 100%.
 #include "appearance.h"
@@ -1281,76 +1281,7 @@ void itemMenu(int id, POINT pt)
     redraw();
 }
 
-// Treemap rendering
-// Split the size-ranked range near half its bytes and assign space in proportion to size.
-// The highlight changes fill, never geometry. Preview blocks do not navigate.
-void treemap(const V &ids, int l, int r, U sum, RECT b, const vector<Item> *preview = nullptr)
-{
-    if (l >= r || !sum || b.right - b.left < 5 || b.bottom - b.top < 5)
-        return;
-    auto &a = preview ? *preview : dataSet->nodes;
-    if (l + 1 == r)
-    {
-        int id = ids[l];
-        auto &n = a[id];
-        b.right -= 2;
-        b.bottom -= 2;
-        bool active = (preview ? previewType : selectedType) >= 0;
-        U portion = active ? matchAt(id, preview) : 0;
-        S detail =
-            active ? sizeText(portion) + L" matched of " + sizeText(n.bytes) + L"  (" + percent(portion, n.bytes) + L")"
-                   : sizeText(n.bytes);
-        bool over = !preview && hit(b, Enter, id, n.name + L"   /   " + detail + L"   |   Ctrl-click options");
-        box(b, highContrast ? bg : active ? faded : colors[l % 7]);
-        if (portion && n.bytes)
-        {
-            RECT fill = b;
-            fill.top = b.bottom - max(1L, LONG((b.bottom - b.top) * double(portion) / n.bytes));
-            box(fill, highContrast ? GetSysColor(COLOR_HIGHLIGHT) : strong);
-            auto edge = CreateSolidBrush(accent);
-            FrameRect(dc, &b, edge);
-            DeleteObject(edge);
-        }
-        if (highContrast || over)
-            outline(b, highContrast ? ink : RGB(255, 255, 255));
-        if (highContrast)
-        {
-            SetBkColor(dc, bg);
-            SetBkMode(dc, OPAQUE);
-        }
-        if (b.right - b.left > 54 && b.bottom - b.top > 27)
-        {
-            label({b.left + 9, b.top + 3, b.right - 6, b.top + 26}, n.name,
-                  highContrast         ? ink
-                  : active && !portion ? RGB(185, 198, 213)
-                                       : tileText,
-                  1);
-            if (b.bottom - b.top > 52)
-                label({b.left + 9, b.top + 24, b.right - 4, b.top + 47},
-                      active ? percent(portion, n.bytes) + L"  " + sizeText(portion) : sizeText(n.bytes),
-                      highContrast         ? ink
-                      : active && !portion ? RGB(185, 198, 213)
-                                           : tileText);
-        }
-        if (highContrast)
-            SetBkMode(dc, TRANSPARENT);
-        return;
-    }
-    U s = 0;
-    int m = l;
-    do
-    {
-        s += a[ids[m++]].bytes;
-    } while (m < r - 1 && s < sum / 2);
-    RECT p = b, q = b;
-    double fraction = (double)s / sum;
-    if (layout.tiles == 2 || (!layout.tiles && b.right - b.left > b.bottom - b.top))
-        p.right = q.left = b.left + LONG((b.right - b.left) * fraction);
-    else
-        p.bottom = q.top = b.top + LONG((b.bottom - b.top) * fraction);
-    treemap(ids, l, m, s, p, preview);
-    treemap(ids, m, r, sum - s, q, preview);
-}
+#include "treemap.h"
 
 // Group decimal digits for the file counters and details view.
 S digits(U v)
@@ -1495,6 +1426,8 @@ void paint(int w, int h)
 {
     hits.clear();
     typeArea = mapArea = divider = listArea = RECT{};
+    if (busy || page != 0 || tv.folder != current)
+        mapLayer.clear();
     box({0, 0, w, h}, bg);
     SetBkMode(dc, TRANSPARENT);
     auto &d = *dataSet;
@@ -1638,7 +1571,7 @@ void paint(int w, int h)
             if (!root.bytes)
                 label(r, tr(L"No measurable data", L"Нет данных", L"Sin datos"), muted, 1, DT_CENTER);
             else
-                treemap(root.kids, 0, (int)root.kids.size(), root.bytes, r);
+                completedMap(root, r);
         }
     }
     if (page == 3 || !d.nodes.empty())
@@ -2347,12 +2280,16 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
     case WM_ERASEBKGND:
         return 1;
     case WM_DISPLAYCHANGE:
+        mapLayer.clear();
         frameBuffer.clear();
         redraw();
         break;
     case WM_SIZE:
         if (w == SIZE_MINIMIZED)
+        {
+            mapLayer.clear();
             frameBuffer.clear();
+        }
         break;
     case WM_PAINT: {
         PAINTSTRUCT ps{};
@@ -2379,6 +2316,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
+        mapLayer.clear();
         frameBuffer.clear();
         stopScan = true;
         PostQuitMessage(0);
@@ -2512,7 +2450,7 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.3  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                         CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
@@ -2552,11 +2490,23 @@ extern "C" int storage_main()
                     return false;
                 }
                 auto old = SelectObject(dc, bitmap);
+                bool valid = true;
+                if (!highContrast)
+                {
+                    shadeTile({0, 0, 120, 100}, RGB(35, 120, 70), true, 50, 100);
+                    auto dim = GetPixel(dc, 60, 25), lit = GetPixel(dc, 60, 75);
+                    valid = dim != CLR_INVALID && lit != CLR_INVALID && GetGValue(dim) > GetRValue(dim) &&
+                            GetGValue(lit) > GetGValue(dim) + 25;
+                }
                 renderClient(width, height);
+                DWORD initial = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+                for (int pass = 0; pass < 3; pass++)
+                    renderClient(width, height);
+                valid = valid && GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= initial + 2;
                 SelectObject(dc, old);
                 DeleteObject(bitmap);
                 DeleteDC(dc);
-                return true;
+                return valid;
             };
             for (int mode = 0; mode < 2; mode++)
             {

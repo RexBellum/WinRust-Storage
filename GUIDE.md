@@ -1,4 +1,4 @@
-# WinRust Storage 0.9
+# WinRust Storage 0.9.3
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -7,7 +7,7 @@ Choose Setup for a per-user installation, or extract the ZIP and open winrust-st
 ## Start here
 
 1. Choose Scan folder or drop a folder onto the window. Start with a folder you know before trying a whole drive.
-2. Select an extension in File types. Teal shows its share of each block. Click it again to clear. After scanning, type to find extensions and press Enter to select.
+2. Select an extension in File types. The brighter lower section shows its share of each block. The rest keeps a dimmer version of the folder color. High contrast uses the system highlight. Click it again to clear. After scanning, type to find extensions and press Enter to select.
 3. Click a folder to enter. Right-click the map or press Backspace to return. Ctrl-click a block or right-click a row for options. Clicking a file reveals it in Explorer.
 4. Use Layout to stack the panes or place them side by side. Drag the divider. Automatic tiles, horizontal strips and vertical strips are available.
 

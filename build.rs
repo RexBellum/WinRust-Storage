@@ -2,6 +2,7 @@
 //! Compile the same Win32 implementation used by the standalone build.
 fn main() {
     println!("cargo:rerun-if-changed=storage.cpp");
+    println!("cargo:rerun-if-changed=treemap.h");
 
     println!("cargo:rerun-if-changed=appearance.h");
     println!("cargo:rerun-if-changed=reports.h");

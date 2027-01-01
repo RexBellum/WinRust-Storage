@@ -2,17 +2,17 @@
 
 [![Windows x64 build and tests](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml/badge.svg)](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml)
 
-**Bellum Labs · Windows x64 · 0.9.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
+**Bellum Labs · Windows x64 · 0.9.3 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
 
 Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
 ## Download for Windows x64
 
-**[Install for my account](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0-Setup-x64.exe)** · **[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/SHA256SUMS.txt)
+**[Install for my account](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.3/WinRust-Storage-0.9.3-Setup-x64.exe)** · **[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.3/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.3/WinRust-Storage-0.9.3-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.3/SHA256SUMS.txt)
 
-[0.9](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Setup adds a per-user Start menu shortcut and an Installed Apps entry. For portable use, run the bare executable or extract the ZIP. All three options run independently of WinRust.
+[0.9.3](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.3) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Setup adds a per-user Start menu shortcut and an Installed Apps entry. For portable use, run the bare executable or extract the ZIP. All three options run independently of WinRust.
 
-**Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter of its block fills with teal. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
+**Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter lights up in the folder’s color and the rest dims. High contrast uses the system highlight. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
 [Build](#build-and-run) · [Controls](#controls) · [How scanning works](#how-scanning-works) · [Tests](#tests-and-profiling) · [WinRust integration](#experimental-winrust-integration) · [License](#license)
 
@@ -20,12 +20,7 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 
 **Where are the archives?** In this synthetic 142 GiB studio library, selecting `.zip` reveals that Projects contains 21.32 GiB of archives. The [highlighted map](docs/zip.png) keeps each folder at its original size so you can compare it with the [stacked layout](docs/stack.png) and [light theme](docs/light.png).
 
-<details>
-<summary>Watch the file-type and layout demo recorded for 0.6</summary>
-
-![Select ZIP files, stack the panes and switch to light mode](docs/demo.gif)
-
-</details>
+![The brighter lower sections show the proportion of ZIP files in each folder](docs/zip.png)
 
 [Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
@@ -33,7 +28,7 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 
 The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The [integration guide](docs/INTEGRATION.md) covers the proposed WinRust-managed edition, pinned to upstream commit `bf4b412ec7`. Approval and upstream release are pending.
 
-The [0.9 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+The [0.9.3 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.3) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
 
 ## Build and run
 
@@ -85,7 +80,7 @@ Choose a drive button, select **Scan folder**, or drag a folder onto the window.
 | Move through visible controls | Tab, Shift+Tab and Enter |
 | Change the layout | Ctrl+L switches orientation. Drag the divider or open **Layout** for tile directions and reset. |
 
-The file-type list scrolls independently under the mouse. Hover over a block to inspect its size. A thin outline identifies a matching folder even when the highlighted portion is small. Very small blocks can disappear at the current zoom level. Their rows remain accessible in the list.
+The file-type list scrolls independently under the mouse. Hover over a block to inspect its size. A fine line marks the boundary between matching and remaining space. Very small blocks can disappear at the current zoom level. Their rows remain accessible in the list.
 
 ## Check for duplicates
 
@@ -192,7 +187,7 @@ To verify an extracted portable copy on another Windows system, run `.\verify-pr
 
 ## Experimental WinRust integration
 
-[Maintainer guide](docs/INTEGRATION.md) · [Full activation patch](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0.patch) · [Developer ZIP](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0-Developer.zip)
+[Maintainer guide](docs/INTEGRATION.md) · [Full activation patch](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.3/WinRust-Storage-0.9.3.patch) · [Developer ZIP](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.3/WinRust-Storage-0.9.3-Developer.zip)
 
 The optional component adds installer selection, updater mappings, Start menu launch, folder launch from WinRust Explorer and remappable shortcuts. It coexists with WinRust Disk. A maintainer can apply the patch to the tested revision and build with WinRust's normal scripts.
 
@@ -208,7 +203,8 @@ To compile the independent per-user setup, install Inno Setup 6.3 or later and r
 | [enumeration.h](enumeration.h), [compare.ps1](compare.ps1) | Optional directory reader and repeatable comparisons |
 | [appearance.h](appearance.h) | Palette selection, language preferences and WinRust settings |
 | [reports.h](reports.h) | Native Save dialog, file serialization and cancellable writes |
-| [storage.cpp](storage.cpp) | Scan model, worker queue, preview snapshots, treemap layout, file-type cache, Win32 messages and test entry points |
+| [treemap.h](treemap.h) | Proportional tile layout, shading, high contrast and cached drawing |
+| [storage.cpp](storage.cpp) | Scan model, worker queue, preview snapshots, file-type cache, Win32 messages and test entry points |
 | [build.cmd](build.cmd), [storage.rc](storage.rc), [make-icon.ps1](make-icon.ps1) | Standalone MSVC build, Windows metadata and generation of the multiresolution icon |
 | [main.rs](main.rs), [build.rs](build.rs), [Cargo.toml](Cargo.toml) | Optional Rust entry point and compilation of the shared native code |
 | [winrust.patch](winrust.patch), [integrate.ps1](integrate.ps1), [verify-plugin.ps1](verify-plugin.ps1) | Upstream workspace changes and wrapper checks |

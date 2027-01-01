@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3 • Treemap and reliability preview
+
+Three development passes ship together in 0.9.3.
+
+- 0.9.1 rechecks duplicate candidates for identity, size and write-time changes, improves report cancellation and clears hover when the pointer leaves.
+- 0.9.2 bounds largest-file ranking to 1,000 indices, cuts repeated path and filter work and reuses drawing resources.
+- 0.9.3 adds softly shaded tiles with a brighter same-color share for the selected extension. High contrast retains solid system colors. A single cached map of up to four million pixels reduces redraw work on hover.
+
 ## 0.9.0 • Integration preview
 
 - Added per-user Windows setup, repair and uninstall checks.

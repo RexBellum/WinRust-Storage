@@ -1,8 +1,8 @@
-# WinRust Storage 0.9.0
+# WinRust Storage 0.9.3
 
 Unsigned Windows x64 preview • Bellum Labs
 
-This preview introduces a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
+This update adds same-color file-type shading, bounded largest-file ranking and stronger checks for files that change during duplicate comparisons. Display tests check the brightness split and monitor GDI object counts during repeated draws. The preview includes a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
 
 ## Verification
 
