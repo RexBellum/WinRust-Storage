@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 • Testing preview
+
+- Sample both ends of large files and index repeated collisions before full byte comparisons.
+- Export duplicate groups with relative paths to CSV or JSON.
+- Honor Windows contrast themes and use the keyboard-focused row for context menus.
+- Test common headers and tails, export contents and keyboard focus.
+
 ## 0.7.0 • Testing preview
 
 - Added a read-only Duplicates view with progress, cancellation, hard-link exclusion and byte confirmation.

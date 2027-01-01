@@ -18,8 +18,14 @@
 - Compare the standard reader with optional batched NTFS directory reads. Keep the standard reader as default after the first benchmark.
 - Translate the new view, scan mode and additional navigation hints.
 
+## 0.8 • Preview
+
+- Measure and reduce repeated comparisons on files with identical headers and tails.
+- Export duplicate groups to CSV and JSON.
+- Follow Windows contrast settings and route keyboard menus to the focused item.
+
 ## Future investigations
 
 - Benchmark cold scans on SSD and HDD volumes, deep trees and wide directories.
-- Measure worst-case comparison time for many files with matching prefixes.
+- Validate contrast themes on physical displays and review screen reader behavior.
 - Validate the installer lifecycle and accessibility before proposing bundled distribution.

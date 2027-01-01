@@ -2,15 +2,15 @@
 
 [![Windows x64 build and tests](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml/badge.svg)](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml)
 
-**Bellum Labs · Windows x64 · 0.7.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
+**Bellum Labs · Windows x64 · 0.8.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
 
 Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
 ## Download for Windows x64
 
-**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.7.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.7.0/WinRust-Storage-0.7.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.7.0/SHA256SUMS.txt)
+**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.8.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.8.0/WinRust-Storage-0.8.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.8.0/SHA256SUMS.txt)
 
-[0.7](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.7.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
+[0.8](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.8.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
 
 **Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter of its block fills with teal. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
@@ -33,7 +33,7 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 
 The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The optional Rust wrapper and installer patch target **WinRust v0.9.1**. That integration still needs an end-to-end installer test.
 
-The [0.7 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.7.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+The [0.8 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.8.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
 
 ## Build and run
 
@@ -78,7 +78,7 @@ Choose a drive button, select **Scan folder**, or drag a folder onto the window.
 | Switch between the five views | Ctrl+1 through Ctrl+5 |
 | Enter a folder or reveal a file | Left-click its row or block |
 | Go up and restore the previous scroll position | Right-click the completed map or press Backspace with an empty search |
-| Show item options | Ctrl-click a block, right-click a row or use the three-dot button |
+| Show item options | Shift+F10 on a focused item, Ctrl-click a block, right-click a row or use the three-dot button |
 | Highlight a file type | Click an extension. After scanning, type part of an extension and press Enter for the first visible match. |
 | Clear a highlight | Click the selected type again or use **Clear**. After scanning, Esc clears the search first, then the selection. |
 | Cancel an active scan | Esc or **Cancel scan**. The last completed result is retained. |
@@ -91,11 +91,30 @@ The file-type list scrolls independently under the mouse. Hover over a block to 
 
 Scan a folder, press **Ctrl+5**, then choose **Check duplicates**. The comparison covers the entire scan root, including folders outside the current map view. For a narrower search, scan that folder directly. Press **Esc** to cancel and keep the previous completed comparison.
 
-The scanner groups nonempty files by length, screens candidates by their first 4 KiB, then compares all bytes of the main data stream before grouping matches. Hard-linked names for the same file count once. Inaccessible files, offline placeholders and files without usable identities may be skipped. Many similar files or slow drives can make this step expensive.
+The scanner groups nonempty files by length, checks the first and last 4 KiB of larger files, and uses a full-file checksum to narrow crowded groups of candidates. It then compares all bytes of the main data stream before grouping matches. Hard-linked names for the same file count once. Inaccessible files, offline placeholders and files without usable identities may be skipped. Many similar files or slow drives can make this step expensive.
 
 Each group has a number. Click a row to reveal its location in Explorer. Three identical 2 GiB files contribute 4 GiB to the extra-copy total. This is a logical estimate. Compression, sparse files and shared storage can change the physical space involved. The tool never deletes or merges copies. Recheck after changes and review the purpose of each copy, including backups.
 
 ![Read-only duplicate groups in a synthetic studio library](docs/copies.png)
+
+## Export duplicate groups
+
+After **Check duplicates** finishes, press **Ctrl+E** on the **Duplicates** tab. The CSV and JSON reports contain only verified matches. Each row includes a group number, a path relative to the scan root, an extension and a logical byte count. JSON includes group totals, extra logical bytes, hard-link aliases and skipped reads. Group numbers apply to one comparison. Review filenames before sharing. Disk map exports still cover every scanned file under the visible folder.
+
+## Keyboard and contrast
+
+Use Tab or Shift+Tab to focus a file, then use **Shift+F10** or the menu key for that item’s options. Windows contrast themes take precedence over the app palette while active. The app keeps your saved theme choice.
+
+### Duplicate comparison benchmark
+
+Each synthetic set held 129 files of 256 KiB with one identical pair. Times are the median of five warm runs after one warm-up. The measurement covers comparison after the directory scan. Both builds reported one group, 262,144 extra logical bytes and no skipped reads.
+
+| Difference between files | 0.7 | 0.8 |
+| --- | ---: | ---: |
+| Last byte only | 3,648 ms | 50 ms |
+| Byte at offset 170,000 only | 3,850 ms | 106 ms |
+
+These workloads deliberately stress the old prefix filter. Timings on mixed folders and cold disks will vary. The [test suite](test.ps1) recreates the interior difference and checks the comparison count and exported rows.
 
 ## Experimental scan mode
 

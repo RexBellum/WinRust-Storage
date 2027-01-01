@@ -1,4 +1,4 @@
-# WinRust Storage 0.7
+# WinRust Storage 0.8
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -19,9 +19,17 @@ Tab and Shift+Tab move between visible controls. Enter activates the focused con
 
 Scan a folder, press **Ctrl+5**, then choose **Check duplicates**. The comparison covers the entire scan root, including folders outside the current map view. For a narrower search, scan that folder directly. Press **Esc** to cancel and keep the previous completed comparison.
 
-The scanner groups nonempty files by length, screens candidates by their first 4 KiB, then compares all bytes of the main data stream before grouping matches. Hard-linked names for the same file count once. Inaccessible files, offline placeholders and files without usable identities may be skipped. Many similar files or slow drives can make this step expensive.
+The scanner groups nonempty files by length, checks the first and last 4 KiB of larger files, and uses a full-file checksum to narrow crowded groups of candidates. It then compares all bytes of the main data stream before grouping matches. Hard-linked names for the same file count once. Inaccessible files, offline placeholders and files without usable identities may be skipped. Many similar files or slow drives can make this step expensive.
 
 Each group has a number. Click a row to reveal its location in Explorer. Three identical 2 GiB files contribute 4 GiB to the extra-copy total. This is a logical estimate. Compression, sparse files and shared storage can change the physical space involved. The tool never deletes or merges copies. Recheck after changes and review the purpose of each copy, including backups.
+
+## Export duplicate groups
+
+After **Check duplicates** finishes, press **Ctrl+E** on the **Duplicates** tab. The CSV and JSON reports contain only verified matches. Each row includes a group number, a path relative to the scan root, an extension and a logical byte count. JSON includes group totals, extra logical bytes, hard-link aliases and skipped reads. Group numbers apply to one comparison. Review filenames before sharing. Disk map exports still cover every scanned file under the visible folder.
+
+## Keyboard and contrast
+
+Use Tab or Shift+Tab to focus a file, then use **Shift+F10** or the menu key for that item’s options. Windows contrast themes take precedence over the app palette while active. The app keeps your saved theme choice.
 
 ## Experimental scan mode
 
