@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Verify the extracted app against its checksum, then run tests in a fresh temporary directory.
 param([Parameter(Mandatory)][string]$PortableDirectory)
 $ErrorActionPreference='Stop'
 $dir=(Resolve-Path -LiteralPath $PortableDirectory).Path
