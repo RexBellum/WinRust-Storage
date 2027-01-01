@@ -1,4 +1,4 @@
-# WinRust Storage 0.6
+# WinRust Storage 0.7
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -13,7 +13,19 @@ Extract the entire ZIP, then open winrust-storage.exe as a standard user. This u
 
 ## Keyboard
 
-Tab and Shift+Tab move between visible controls. Enter activates the focused control. Ctrl+O opens the folder picker. F5 refreshes. Ctrl+1 through Ctrl+4 switch views. Ctrl+L toggles the layout. Esc cancels an active scan or clears a search or highlight.
+Tab and Shift+Tab move between visible controls. Enter activates the focused control. Ctrl+O opens the folder picker. F5 refreshes. Ctrl+1 through Ctrl+5 switch views. Ctrl+L toggles the layout. Esc cancels an active scan or clears a search or highlight.
+
+## Check for duplicates
+
+Scan a folder, press **Ctrl+5**, then choose **Check duplicates**. The comparison covers the entire scan root, including folders outside the current map view. For a narrower search, scan that folder directly. Press **Esc** to cancel and keep the previous completed comparison.
+
+The scanner groups nonempty files by length, screens candidates by their first 4 KiB, then compares all bytes of the main data stream before grouping matches. Hard-linked names for the same file count once. Inaccessible files, offline placeholders and files without usable identities may be skipped. Many similar files or slow drives can make this step expensive.
+
+Each group has a number. Click a row to reveal its location in Explorer. Three identical 2 GiB files contribute 4 GiB to the extra-copy total. This is a logical estimate. Compression, sparse files and shared storage can change the physical space involved. The tool never deletes or merges copies. Recheck after changes and review the purpose of each copy, including backups.
+
+## Experimental scan mode
+
+Choose **Layout → Batch NTFS reads** before starting a new scan to try batched directory metadata on fixed NTFS drives. The toggle lasts for this session. Other drives use the regular scanner. The app uses documented directory APIs under your account and never reads a raw volume.
 
 ## Appearance and language
 

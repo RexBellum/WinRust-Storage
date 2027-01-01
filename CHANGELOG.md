@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0 • Testing preview
+
+- Added a read-only Duplicates view with progress, cancellation, hard-link exclusion and byte confirmation.
+- Added session-only batched NTFS directory reads and a comparison script with high-resolution timings and total checks.
+- Reused consecutive extension lookups during scan merges and added translated navigation hints.
+- Added tests for equal prefixes with different endings, empty files, multiple groups and cancelled rechecks.
+
 ## 0.6.0 • Testing preview
 
 - Added WinRust theme and language preferences with light and dark overrides and English, Russian and Spanish controls.

@@ -2,15 +2,15 @@
 
 [![Windows x64 build and tests](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml/badge.svg)](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml)
 
-**Bellum Labs · Windows x64 · 0.6.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
+**Bellum Labs · Windows x64 · 0.7.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
 
 Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
 ## Download for Windows x64
 
-**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.6.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.6.0/WinRust-Storage-0.6.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.6.0/SHA256SUMS.txt)
+**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.7.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.7.0/WinRust-Storage-0.7.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.7.0/SHA256SUMS.txt)
 
-[0.6](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.6.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
+[0.7](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.7.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
 
 **Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter of its block fills with teal. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
@@ -21,7 +21,7 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 **Where are the archives?** In this synthetic 142 GiB studio library, selecting `.zip` reveals that Projects contains 21.32 GiB of archives. The [highlighted map](docs/zip.png) keeps each folder at its original size so you can compare it with the [stacked layout](docs/stack.png) and [light theme](docs/light.png).
 
 <details>
-<summary>Watch the file-type and layout demo</summary>
+<summary>Watch the file-type and layout demo recorded for 0.6</summary>
 
 ![Select ZIP files, stack the panes and switch to light mode](docs/demo.gif)
 
@@ -33,7 +33,7 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 
 The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The optional Rust wrapper and installer patch target **WinRust v0.9.1**. That integration still needs an end-to-end installer test.
 
-The [0.6 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.6.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+The [0.7 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.7.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
 
 ## Build and run
 
@@ -63,6 +63,7 @@ Choose a drive button, select **Scan folder**, or drag a folder onto the window.
 | View | What to look for |
 | --- | --- |
 | Disk map | The immediate children of the current folder, ranked by size. The file-type panel includes all descendants. |
+| Duplicates | On-demand byte comparison with numbered groups, logical extra-copy totals and Explorer navigation. |
 | Largest files | Up to 1,000 files across the entire scan. Click a file to reveal it in Explorer. |
 | Applications | Registered desktop applications with publisher size estimates. Select an entry to scan its recorded install location when available. |
 | Cleanup review | Files ending in `.tmp`, `.bak`, `.log`, `.dmp` or `.old`. These are candidates for inspection and may still be needed. |
@@ -74,7 +75,7 @@ Choose a drive button, select **Scan folder**, or drag a folder onto the window.
 | Action | Mouse or keyboard |
 | --- | --- |
 | Choose a folder or refresh | Ctrl+O or F5 |
-| Switch between the four views | Ctrl+1 through Ctrl+4 |
+| Switch between the five views | Ctrl+1 through Ctrl+5 |
 | Enter a folder or reveal a file | Left-click its row or block |
 | Go up and restore the previous scroll position | Right-click the completed map or press Backspace with an empty search |
 | Show item options | Ctrl-click a block, right-click a row or use the three-dot button |
@@ -85,6 +86,22 @@ Choose a drive button, select **Scan folder**, or drag a folder onto the window.
 | Change the layout | Ctrl+L switches orientation. Drag the divider or open **Layout** for tile directions and reset. |
 
 The file-type list scrolls independently under the mouse. Hover over a block to inspect its size. A thin outline identifies a matching folder even when the highlighted portion is small. Very small blocks can disappear at the current zoom level. Their rows remain accessible in the list.
+
+## Check for duplicates
+
+Scan a folder, press **Ctrl+5**, then choose **Check duplicates**. The comparison covers the entire scan root, including folders outside the current map view. For a narrower search, scan that folder directly. Press **Esc** to cancel and keep the previous completed comparison.
+
+The scanner groups nonempty files by length, screens candidates by their first 4 KiB, then compares all bytes of the main data stream before grouping matches. Hard-linked names for the same file count once. Inaccessible files, offline placeholders and files without usable identities may be skipped. Many similar files or slow drives can make this step expensive.
+
+Each group has a number. Click a row to reveal its location in Explorer. Three identical 2 GiB files contribute 4 GiB to the extra-copy total. This is a logical estimate. Compression, sparse files and shared storage can change the physical space involved. The tool never deletes or merges copies. Recheck after changes and review the purpose of each copy, including backups.
+
+![Read-only duplicate groups in a synthetic studio library](docs/copies.png)
+
+## Experimental scan mode
+
+Choose **Layout → Batch NTFS reads** before starting a new scan to try batched directory metadata on fixed NTFS drives. The toggle lasts for this session. Other drives use the regular scanner. The app uses documented directory APIs under your account and never reads a raw volume.
+
+The regular scanner remains the default. On a warm synthetic tree with 40,000 files across 81 folders, nine alternating runs of the 0.7 profiler produced medians of **17.17 ms regular** and **22.45 ms batched**. Both reported 635,680 bytes and zero skipped entries. This measures one cached workload. Results depend on folder shape, storage and cache state.
 
 ## Appearance and language
 
@@ -120,6 +137,8 @@ Run the following from the repository root after building.
 .\regression.ps1
 .\profile.cmd
 .\profile.exe "$env:USERPROFILE\Downloads"
+# Use a stable local NTFS folder. The first round warms the cache.
+.\compare.ps1 -Folder "$env:USERPROFILE\Downloads" -Rounds 9
 ~~~
 
 | Check | Coverage |
@@ -168,6 +187,8 @@ The first script checks the tag and working tree, checks the patch, then edits t
 
 | Files | Responsibility |
 | --- | --- |
+| [duplicates.h](duplicates.h) | File identities, byte comparisons and cancellable worker |
+| [enumeration.h](enumeration.h), [compare.ps1](compare.ps1) | Optional directory reader and repeatable comparisons |
 | [appearance.h](appearance.h) | Palette selection, language preferences and WinRust settings |
 | [reports.h](reports.h) | Native Save dialog, file serialization and cancellable writes |
 | [storage.cpp](storage.cpp) | Scan model, worker queue, preview snapshots, treemap layout, file-type cache, Win32 messages and test entry points |

@@ -1,14 +1,14 @@
-# WinRust Storage 0.6.0
+# WinRust Storage 0.7.0
 
 Unsigned Windows x64 preview • Bellum Labs
 
-This release adds WinRust palette support, three interface language choices, CSV and JSON reports, and a fix for sizes that round across unit boundaries. The portable executable runs independently. No installer modifications are included in the portable package.
+Use Ctrl+5 after scanning to compare nonempty files by content. The check runs on demand, groups matching files, and ignores aliases of the same file. Extra-copy totals are logical estimates. No files are removed. The optional Layout menu setting for batched NTFS reads applies to the next scan. Regular scanning remains the default. The portable executable runs independently. No installer modifications are included in the portable package.
 
 ## Verification
 
 Compare the SHA-256 hash of the extracted executable with SHA256SUMS.txt. This detects changed bytes and does not authenticate the publisher. Run the app as a standard user.
 
-The native test suite checks known file sizes, nested export scope, cancellation, Unicode, type highlighting, appearance, navigation, display scaling and scan lifecycle. Packaging verifies the extracted application and license notices. The Windows workflow also builds the optional Cargo entry point and checks it in a patched WinRust v0.9.1 workspace.
+The native test suite checks duplicate groups, same-prefix mismatches, cancellation of repeat comparisons, known file sizes, nested export scope, cancellation, Unicode, type highlighting, appearance, navigation, display scaling and scan lifecycle. Packaging verifies the extracted application and license notices. The Windows workflow also builds the optional Cargo entry point and checks it in a patched WinRust v0.9.1 workspace.
 
 ## Before a stable release
 

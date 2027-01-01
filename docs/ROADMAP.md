@@ -12,10 +12,14 @@
 - Check keyboard access, high contrast and translated labels on real displays.
 - Share the demo and measurements with maintainers and ask how Storage should coexist with the existing disk utility.
 
-## 0.7 • Candidates for investigation
+## 0.7 • Preview
 
-- Benchmark optional NTFS metadata enumeration against the current scanner. Preserve the standard-user fallback and compare skipped entries and logical totals.
-- Prototype read-only duplicate grouping. Confirm matches by content before reporting them and distinguish hard links.
-- Expand translations and add repeatable scan comparisons.
+- Compare nonempty files byte for byte on request, with hard-link exclusion and cancellation.
+- Compare the standard reader with optional batched NTFS directory reads. Keep the standard reader as default after the first benchmark.
+- Translate the new view, scan mode and additional navigation hints.
 
-These are investigation goals. Priorities depend on test results and upstream feedback.
+## Future investigations
+
+- Benchmark cold scans on SSD and HDD volumes, deep trees and wide directories.
+- Measure worst-case comparison time for many files with matching prefixes.
+- Validate the installer lifecycle and accessibility before proposing bundled distribution.
