@@ -7,14 +7,18 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Select triggering commit from the fetched history
+      - name: Fetch triggering commit with the repository object format
         shell: pwsh
-        run: git checkout --detach $env:GITHUB_SHA
+        run: |
+          $format = if ($env:GITHUB_SHA.Length -eq 64) { 'sha256' } else { 'sha1' }
+          git init --object-format=$format .
+          if ($LASTEXITCODE) { exit 1 }
+          git remote add origin "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
+          if ($LASTEXITCODE) { exit 1 }
+          git fetch --no-tags --depth=1 origin $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit 1 }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { exit 1 }
       - name: Build with MSVC
         shell: cmd
         run: |
