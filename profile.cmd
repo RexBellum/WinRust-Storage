@@ -1,4 +1,6 @@
 @echo off
+rem SPDX-License-Identifier: MIT OR Apache-2.0
+rem Build the console scanner with PSAPI for peak working set measurements.
 setlocal
 cd /d "%~dp0"
 if not defined VSCMD_VER call "%ProgramFiles%\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
