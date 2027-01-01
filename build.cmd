@@ -1,4 +1,6 @@
 @echo off
+rem SPDX-License-Identifier: MIT OR Apache-2.0
+rem Compile the icon and version resources, then link the standalone x64 GUI.
 setlocal
 cd /d "%~dp0"
 if not defined VSCMD_VER call "%ProgramFiles%\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
