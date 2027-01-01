@@ -1,6 +1,6 @@
 # WinRust Storage 0.5 RC2
 
-Bellum Labs • Private test build • Windows x64
+Bellum Labs • Unsigned prerelease • Windows x64
 
 Extract the entire ZIP, then open winrust-storage.exe as a standard user. This unsigned portable app runs independently of WinRust. No installation, service or startup entry is required. Windows may display an unknown-publisher warning. Use only a copy from a source you trust.
 
@@ -23,7 +23,7 @@ Cleanup review is read-only. Applications uses desktop uninstall records and pub
 
 The app remembers layout preferences under HKCU\Software\Bellum Labs\WinRust Storage. To stop using it, close it and remove the extracted files. Reset layout restores the defaults.
 
-This build is for private evaluation. It is an independent project and is not an official WinRust distribution. See RELEASE.md for test coverage. The supplied SHA-256 checksum detects accidental changes and does not authenticate the publisher.
+This prerelease is for testing. It is an independent project and is not an official WinRust distribution. See RELEASE.md for test coverage. The supplied SHA-256 checksum detects accidental changes and does not authenticate the publisher.
 
 ## License
 
