@@ -1,4 +1,4 @@
-# WinRust Storage 0.5 RC2
+# WinRust Storage 0.6
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -14,6 +14,16 @@ Extract the entire ZIP, then open winrust-storage.exe as a standard user. This u
 ## Keyboard
 
 Tab and Shift+Tab move between visible controls. Enter activates the focused control. Ctrl+O opens the folder picker. F5 refreshes. Ctrl+1 through Ctrl+4 switch views. Ctrl+L toggles the layout. Esc cancels an active scan or clears a search or highlight.
+
+## Appearance and language
+
+Open **Layout** to follow WinRust or choose a fixed dark or light theme. Choose automatic language, English, Russian or Spanish in the same menu. Some messages and diagnostics still use English. Preferences are saved for your Windows account.
+
+## Export the current folder
+
+After a scan, open a folder on the disk map and press **Ctrl+E** or choose **Export**. Select CSV for a spreadsheet or JSON for automation. The report includes all scanned files below that folder, even when an extension is highlighted. Press **Esc** to cancel an export in progress.
+
+Each row contains a relative path, extension and logical byte count. JSON also records the scan-wide skipped count. CSV prefixes formula-like paths with an apostrophe. Use JSON when exact spelling matters. Check filenames before sharing a report.
 
 ## What the numbers mean
 

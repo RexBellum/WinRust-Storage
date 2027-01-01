@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.6.0 • Testing preview
+
+- Added WinRust theme and language preferences with light and dark overrides and English, Russian and Spanish controls.
+- Added cancellable CSV and JSON exports for the current folder tree.
+- Fixed size labels rounding to 1024 instead of advancing to the next unit.
+- Added report and appearance tests and a Windows CI build of the optional plugin against WinRust v0.9.1.
+
+## [0.5.0 RC2](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.5.0-rc.2)
+
+Unsigned portable preview with live scanning, linked file-type highlights, configurable panes, application inventory and cleanup review.

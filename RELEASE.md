@@ -1,33 +1,20 @@
-# WinRust Storage 0.5 RC2 • Release verification
+# WinRust Storage 0.6.0
 
-**Public testing prerelease.** The portable Windows x64 build is unsigned. Run the standalone executable as a standard user. The experimental WinRust installer integration is excluded.
+Unsigned Windows x64 preview • Bellum Labs
 
-## Candidate changes
+This release adds WinRust palette support, three interface language choices, CSV and JSON reports, and a fix for sizes that round across unit boundaries. The portable executable runs independently. No installer modifications are included in the portable package.
 
-- Added a multiresolution storage-map icon, Bellum Labs version resources and separate portable and developer packages.
-- Added per-monitor DPI handling, scaled drawing and mouse coordinates, a keyboard focus outline, Tab and Shift+Tab traversal, Enter activation, Ctrl+O, F5 and Ctrl+1 through Ctrl+4.
-- Retained scan error handling, stale notification checks, cancellation, long paths, preserved previous results and clipboard failure reporting from RC1.
+## Verification
 
-## Automated checks
+Compare the SHA-256 hash of the extracted executable with SHA256SUMS.txt. This detects changed bytes and does not authenticate the publisher. Run the app as a standard user.
 
-The Windows x64 executable passed eight checks on one Windows installation. They covered fixture totals, type filtering, the four views, navigation and six layout combinations, synthetic display scaling, lifecycle stress, live updates and cancellation. Five core tests plus the lifecycle regression also passed in a separate AddressSanitizer build. The release build used MSVC /W4 and /WX. The final image headers reported high-entropy ASLR, DEP, Control Flow Guard and CET compatibility. Imports were limited to Windows system DLLs.
+The native test suite checks known file sizes, nested export scope, cancellation, Unicode, type highlighting, appearance, navigation, display scaling and scan lifecycle. Packaging verifies the extracted application and license notices. The Windows workflow also builds the optional Cargo entry point and checks it in a patched WinRust v0.9.1 workspace.
 
-The display harness simulated 100%, 125%, 150%, 175%, 200%, 250% and 300% scaling, then returned to 100%. It exercised both layouts, mapped clicks and back navigation, a negative screen origin and Tab/Enter activation. No physical second display was connected.
+## Before a stable release
 
-The lifecycle regression used 1,154 files with 65,808 logical bytes, a long Unicode path, files without extensions, mixed case, an empty directory and a zero-length file. It checked ten cancellations, a missing folder, an invalid root, duplicate completion, 72 resize/layout/filter iterations with GDI object counts, and shutdown during an active scan.
+- Exercise installation, upgrade and removal in an isolated Windows VM. Check Explorer, Settings, keyboard and screen reader behavior and real mixed-DPI monitors.
+- Compare independently identified SSD and HDD volumes. Check hard links, junctions, cloud placeholders and disconnected shares.
+- Review remaining English strings with native speakers. Verify long labels and high contrast.
+- Review branding with the upstream maintainers. Decide on signing before stable distribution and regenerate hashes for any new binaries.
 
-## Drive-root profiling
-
-| Root | Files | Folders | Skipped entries or errors | Time | Peak working set |
-|---|---:|---:|---:|---:|---:|
-| C | 2,304,157 | 438,929 | 1,183 | 76.609 s | 463.59 MiB |
-| D | 301,687 | 10,331 | 5 | 0.922 s | 67.20 MiB |
-
-These are single runs of the scanner before the RC2 display changes. The same scan implementation was used in RC2. The standalone profiler measures scan time and process memory without a visible UI or a previously loaded map. Folder sums, extension totals and live totals agreed internally. These runs cover accessible entries and do not measure physical disk allocation or establish an SSD/HDD comparison. Media classification was unavailable. The rebuilt profiler also completed a compressed-file fixture and a 14,153-file application tree.
-
-## Remaining checks before a stable release
-
-- Run on a separate clean Windows installation under a standard account. Test Explorer, clipboard, Settings, assistive technology and actual cross-monitor movement.
-- Validate independently identified SSD and HDD volumes, hard links, junctions, cloud placeholders and disconnected shares. This environment denied test hard-link and junction creation.
-- Build the Cargo wrapper against WinRust v0.9.1 and validate the installer lifecycle in a disposable VM. Patch applicability was checked against the upstream files. Rust and an isolated Windows machine were unavailable here.
-- Review publisher rights, branding and third-party notices before stable distribution. The developer package includes the upstream MIT notice for the integration patch. WinRust Storage is available under MIT or Apache-2.0 at your option. Both license texts are included. RC2 is unsigned. Regenerate the hashes after any signing or rebuild.
+The code is available under MIT or Apache-2.0. WinRust-MIT.txt preserves the notice for upstream material.

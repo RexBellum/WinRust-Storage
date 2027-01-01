@@ -2,25 +2,38 @@
 
 [![Windows x64 build and tests](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml/badge.svg)](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml)
 
-**Bellum Labs · Windows x64 · 0.5.0-rc.2 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
+**Bellum Labs · Windows x64 · 0.6.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
 
 Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
 ## Download for Windows x64
 
-**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.5.0-rc.2/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.5.0-rc.2/WinRust-Storage-0.5-RC2-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.5.0-rc.2/SHA256SUMS.txt)
+**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.6.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.6.0/WinRust-Storage-0.6.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.6.0/SHA256SUMS.txt)
 
-[RC2](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.5.0-rc.2) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
+[0.6](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.6.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
 
 **Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter of its block fills with teal. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
 [Build](#build-and-run) · [Controls](#controls) · [How scanning works](#how-scanning-works) · [Tests](#tests-and-profiling) · [WinRust integration](#experimental-winrust-integration) · [License](#license)
 
+![Disk map with folder sizes and extension totals](docs/map.png)
+
+**Where are the archives?** In this synthetic 142 GiB studio library, selecting `.zip` reveals that Projects contains 21.32 GiB of archives. The [highlighted map](docs/zip.png) keeps each folder at its original size so you can compare it with the [stacked layout](docs/stack.png) and [light theme](docs/light.png).
+
+<details>
+<summary>Watch the file-type and layout demo</summary>
+
+![Select ZIP files, stack the panes and switch to light mode](docs/demo.gif)
+
+</details>
+
+[Changelog](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md)
+
 ## Project status
 
 The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The optional Rust wrapper and installer patch target **WinRust v0.9.1**. That integration still needs an end-to-end installer test.
 
-The [RC2 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.5.0-rc.2) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+The [0.6 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.6.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
 
 ## Build and run
 
@@ -73,6 +86,16 @@ Choose a drive button, select **Scan folder**, or drag a folder onto the window.
 
 The file-type list scrolls independently under the mouse. Hover over a block to inspect its size. A thin outline identifies a matching folder even when the highlighted portion is small. Very small blocks can disappear at the current zoom level. Their rows remain accessible in the list.
 
+## Appearance and language
+
+Open **Layout** to follow WinRust or choose a fixed dark or light theme. Choose automatic language, English, Russian or Spanish in the same menu. Some messages and diagnostics still use English. Preferences are saved for your Windows account.
+
+## Export the current folder
+
+After a scan, open a folder on the disk map and press **Ctrl+E** or choose **Export**. Select CSV for a spreadsheet or JSON for automation. The report includes all scanned files below that folder, even when an extension is highlighted. Press **Esc** to cancel an export in progress.
+
+Each row contains a relative path, extension and logical byte count. JSON also records the scan-wide skipped count. CSV prefixes formula-like paths with an apostrophe. Use JSON when exact spelling matters. Check filenames before sharing a report.
+
 ## How scanning works
 
 1. **Discover.** Up to six workers enumerate directories with Win32 APIs. They collect entries locally and merge batches into an indexed tree. A parent always receives a lower index than its children.
@@ -101,10 +124,10 @@ Run the following from the repository root after building.
 
 | Check | Coverage |
 | --- | --- |
-| [Core tests](test.ps1) | Known byte totals, extension selection, hidden rendering, map navigation, pane layouts and simulated DPI changes |
+| [Core tests](test.ps1) | Report scope and cancellation, appearance, unit rounding, known byte totals, extension selection, hidden rendering, map navigation, pane layouts and simulated DPI changes |
 | [Regression tests](regression.ps1) | A generated 1,154-file fixture, long Unicode paths, ranking limits, failed rescans, cancellation, resizing and shutdown |
 | [Profiler](profile.cpp) | One scan, aggregate timings, peak process working set and consistency checks across folders, extensions and progress totals |
-| [Windows workflow](.github/workflows/windows.yml) | MSVC build, core tests, lifecycle regression and verification of freshly extracted packages |
+| [Windows workflow](.github/workflows/windows.yml) | MSVC build, core tests, lifecycle regression and package verification and Cargo builds standalone and inside WinRust v0.9.1 |
 
 For timing-sensitive checks, use a large tree that takes at least a few tenths of a second to scan. The GUI executable returns an exit code. PowerShell's `Start-Process` lets you wait for it.
 
@@ -145,6 +168,8 @@ The first script checks the tag and working tree, checks the patch, then edits t
 
 | Files | Responsibility |
 | --- | --- |
+| [appearance.h](appearance.h) | Palette selection, language preferences and WinRust settings |
+| [reports.h](reports.h) | Native Save dialog, file serialization and cancellable writes |
 | [storage.cpp](storage.cpp) | Scan model, worker queue, preview snapshots, treemap layout, file-type cache, Win32 messages and test entry points |
 | [build.cmd](build.cmd), [storage.rc](storage.rc), [make-icon.ps1](make-icon.ps1) | Standalone MSVC build, Windows metadata and generation of the multiresolution icon |
 | [main.rs](main.rs), [build.rs](build.rs), [Cargo.toml](Cargo.toml) | Optional Rust entry point and compilation of the shared native code |
@@ -163,4 +188,4 @@ The first script checks the tag and working tree, checks the patch, then edits t
 
 WinRust Storage is available under either the [MIT License](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE), **at your option**. The SPDX expression is `MIT OR Apache-2.0`.
 
-The integration patch incorporates context from [HuhDept/WinRust](https://github.com/HuhDept/WinRust). Its original [MIT notice](WinRust-MIT.txt) is preserved. WinRust Storage is maintained independently by Bellum Labs.
+The integration patch and theme presets incorporate context from [HuhDept/WinRust](https://github.com/HuhDept/WinRust). Its original [MIT notice](WinRust-MIT.txt) is preserved. WinRust Storage is maintained independently by Bellum Labs.
