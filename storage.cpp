@@ -1888,11 +1888,32 @@ extern "C" int storage_main()
         for (int dpi : {96, 120, 144, 168, 192, 240, 288, 96})
         {
             RECT r{-1100, 30, -1100 + MulDiv(1080, dpi, 96), 30 + MulDiv(670, dpi, 96)};
-            SendMessageW(win, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&r);
+            // A hosted runner may clamp a top-level window to its virtual desktop.
+            // Render the requested client area offscreen, retaining the real DPI and input handlers.
+            SendMessageW(win, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), 0);
+            auto drawFrame = [&]() {
+                int width = r.right - r.left, height = r.bottom - r.top;
+                HDC screen = GetDC(win);
+                dc = CreateCompatibleDC(screen);
+                auto bitmap = CreateCompatibleBitmap(screen, width, height);
+                ReleaseDC(win, screen);
+                if (!dc || !bitmap)
+                {
+                    if (dc) DeleteDC(dc);
+                    if (bitmap) DeleteObject(bitmap);
+                    return false;
+                }
+                auto old = SelectObject(dc, bitmap);
+                renderClient(width, height);
+                SelectObject(dc, old);
+                DeleteObject(bitmap);
+                DeleteDC(dc);
+                return true;
+            };
             for (int mode = 0; mode < 2; mode++)
             {
                 layout.stacked = mode;
-                SendMessageW(win, WM_PAINT, 0, 0);
+                if (!drawFrame()) return 57;
                 if (screenDpi != dpi || paintDpi != dpi || IsRectEmpty(&mapArea))
                     return 51;
                 RECT collision;
@@ -1902,7 +1923,7 @@ extern "C" int storage_main()
                 SendMessageW(win, WM_LBUTTONUP, 0, pt);
                 if (current != 1)
                     return 53;
-                SendMessageW(win, WM_PAINT, 0, 0);
+                if (!drawFrame()) return 57;
                 SendMessageW(win, WM_RBUTTONUP, 0, pt);
                 if (current)
                     return 54;
