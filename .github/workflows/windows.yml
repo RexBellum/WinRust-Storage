@@ -9,7 +9,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Select triggering commit from the fetched history
+        shell: pwsh
+        run: git checkout --detach $env:GITHUB_SHA
       - name: Build with MSVC
         shell: cmd
         run: |
