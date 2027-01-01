@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 • Integration preview
+
+- Added per-user Windows setup, repair and uninstall checks.
+- Added opt-in WinRust installer selection, deployment, update targets and owned-file removal.
+- Connected WinRust Explorer folder launch, application resources and four customizable shortcuts.
+- Added a self-contained patch for upstream review and a pinned build pipeline.
+
 ## 0.8.0 • Testing preview
 
 - Sample both ends of large files and index repeated collisions before full byte comparisons.

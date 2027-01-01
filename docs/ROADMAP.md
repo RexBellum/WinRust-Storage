@@ -24,6 +24,12 @@
 - Export duplicate groups to CSV and JSON.
 - Follow Windows contrast settings and route keyboard menus to the focused item.
 
+## 0.9 • Integration preview
+
+- Per-user setup and a separate WinRust component.
+- Pinned maintainer patch, Explorer action, configurable keyboard commands and updater registration.
+- Test the launcher on a disposable Windows runner. Validate interactive behavior and signed cross-version upgrades before upstream distribution.
+
 ## Future investigations
 
 - Benchmark cold scans on SSD and HDD volumes, deep trees and wide directories.

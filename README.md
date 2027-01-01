@@ -2,15 +2,15 @@
 
 [![Windows x64 build and tests](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml/badge.svg)](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml)
 
-**Bellum Labs · Windows x64 · 0.8.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
+**Bellum Labs · Windows x64 · 0.9.0 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
 
 Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
 ## Download for Windows x64
 
-**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.8.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.8.0/WinRust-Storage-0.8.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.8.0/SHA256SUMS.txt)
+**[Install for my account](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0-Setup-x64.exe)** · **[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/SHA256SUMS.txt)
 
-[0.8](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.8.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
+[0.9](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.0) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Setup adds a per-user Start menu shortcut and an Installed Apps entry. For portable use, run the bare executable or extract the ZIP. All three options run independently of WinRust.
 
 **Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter of its block fills with teal. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
@@ -31,9 +31,9 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 
 ## Project status
 
-The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The optional Rust wrapper and installer patch target **WinRust v0.9.1**. That integration still needs an end-to-end installer test.
+The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The [integration guide](docs/INTEGRATION.md) covers the proposed WinRust-managed edition, pinned to upstream commit `bf4b412ec7`. Approval and upstream release are pending.
 
-The [0.8 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.8.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+The [0.9 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.0) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
 
 ## Build and run
 
@@ -165,7 +165,7 @@ Run the following from the repository root after building.
 | [Core tests](test.ps1) | Report scope and cancellation, appearance, unit rounding, known byte totals, extension selection, hidden rendering, map navigation, pane layouts and simulated DPI changes |
 | [Regression tests](regression.ps1) | A generated 1,154-file fixture, long Unicode paths, ranking limits, failed rescans, cancellation, resizing and shutdown |
 | [Profiler](profile.cpp) | One scan, aggregate timings, peak process working set and consistency checks across folders, extensions and progress totals |
-| [Windows workflow](.github/workflows/windows.yml) | MSVC build, core tests, lifecycle regression and package verification and Cargo builds standalone and inside WinRust v0.9.1 |
+| [Windows workflow](.github/workflows/windows.yml) | MSVC build, core tests, lifecycle regression and package verification and Cargo builds standalone and in a pinned WinRust checkout |
 
 For timing-sensitive checks, use a large tree that takes at least a few tenths of a second to scan. The GUI executable returns an exit code. PowerShell's `Start-Process` lets you wait for it.
 
@@ -192,20 +192,18 @@ To verify an extracted portable copy on another Windows system, run `.\verify-pr
 
 ## Experimental WinRust integration
 
-The existing installer does not discover a copied executable. The integration patch registers a Cargo workspace member and adds payload, installer, shortcut and removal hooks. Use a **separate clean clone** of the supported tag and stable Rust with the x64 MSVC toolchain.
+[Maintainer guide](docs/INTEGRATION.md) · [Full activation patch](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0.patch) · [Developer ZIP](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.0/WinRust-Storage-0.9.0-Developer.zip)
 
-~~~powershell
-git clone --branch v0.9.1 --depth 1 https://github.com/HuhDept/WinRust.git WinRust-091
-.\integrate.ps1 -Checkout .\WinRust-091
-.\verify-plugin.ps1 -Checkout .\WinRust-091
-~~~
+The optional component adds installer selection, updater mappings, Start menu launch, folder launch from WinRust Explorer and remappable shortcuts. It coexists with WinRust Disk. A maintainer can apply the patch to the tested revision and build with WinRust's normal scripts.
 
-The first script checks the tag and working tree, checks the patch, then edits the clone and copies the component sources and notices. The second builds the wrapper with Cargo and runs smoke, navigation and display checks. Neither script installs WinRust. Test installation, upgrade and removal in an isolated Windows VM before distributing an integrated installer.
+To compile the independent per-user setup, install Inno Setup 6.3 or later and run `.\build-setup.ps1` after `.\build.cmd`. The installer leaves reports and preferences in place on uninstall.
 
 ## Source guide
 
 | Files | Responsibility |
 | --- | --- |
+| [setup.iss](setup.iss), [build-setup.ps1](build-setup.ps1) | Independent per-user setup |
+| [verify-setup.ps1](verify-setup.ps1), [verify-host.ps1](verify-host.ps1) | Lifecycle tests restricted to disposable GitHub runners |
 | [duplicates.h](duplicates.h) | File identities, byte comparisons and cancellable worker |
 | [enumeration.h](enumeration.h), [compare.ps1](compare.ps1) | Optional directory reader and repeatable comparisons |
 | [appearance.h](appearance.h) | Palette selection, language preferences and WinRust settings |

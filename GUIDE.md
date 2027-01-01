@@ -1,8 +1,8 @@
-# WinRust Storage 0.8
+# WinRust Storage 0.9
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
-Extract the entire ZIP, then open winrust-storage.exe as a standard user. This unsigned portable app runs independently of WinRust. No installation, service or startup entry is required. Windows may display an unknown-publisher warning. Use only a copy from a source you trust.
+Choose Setup for a per-user installation, or extract the ZIP and open winrust-storage.exe for portable use. Setup adds WinRust Storage (Bellum Labs) to Start. Remove this edition through Windows Installed Apps. Reports and preferences stay in place. Both editions work without WinRust and do not modify your shell. The WinRust-managed component requires a separate upstream build. Windows may display an unknown-publisher warning. Use only a copy from a source you trust.
 
 ## Start here
 
