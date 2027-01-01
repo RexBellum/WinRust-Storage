@@ -3,15 +3,16 @@
 // measures a single scan and prints aggregate figures without file names.
 #define CARGO_PLUGIN
 #include "storage.cpp"
+#include <chrono>
 #include <psapi.h>
 int wmain(int argc, wchar_t **argv)
 {
-    if (argc != 2)
+    if (argc != 2 && (argc != 3 || S(argv[2]) != L"--batch"))
         return 2;
     Data d;
-    auto t = GetTickCount64();
-    scan(d, argv[1]);
-    auto elapsed = GetTickCount64() - t;
+    auto t = chrono::steady_clock::now();
+    scan(d, argv[1], argc == 3);
+    U elapsed = U(chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now() - t).count());
     if (d.rootError || d.nodes.empty())
     {
         printf("root error %lu\n", d.rootError);
@@ -38,7 +39,8 @@ int wmain(int argc, wchar_t **argv)
     PROCESS_MEMORY_COUNTERS pm{};
     if (!GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof(pm)))
         return 6;
-    printf("files %d folders %llu skipped %d elapsed_ms %llu peak_working_MiB %.2f verified logical totals\n",
+    printf("batched %d bytes %llu ", d.batched, sum);
+    printf("files %d folders %llu skipped %d elapsed_us %llu peak_working_MiB %.2f verified logical totals\n",
            files.load(), folders, d.skipped, elapsed, pm.PeakWorkingSetSize / 1048576.);
     return 0;
 }

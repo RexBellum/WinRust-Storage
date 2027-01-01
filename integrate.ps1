@@ -14,7 +14,7 @@ if($LASTEXITCODE){throw 'Patch check failed.'}
 git -C $root apply "$PSScriptRoot\winrust.patch"
 if($LASTEXITCODE){throw 'Patch failed.'}
 New-Item -ItemType Directory -Path $dst | Out-Null
-foreach($file in 'Cargo.toml','main.rs','build.rs','storage.cpp','appearance.h','reports.h','LICENSE','LICENSE-MIT','LICENSE-APACHE','WinRust-MIT.txt'){
+foreach($file in 'Cargo.toml','main.rs','build.rs','storage.cpp','appearance.h','reports.h','duplicates.h','enumeration.h','LICENSE','LICENSE-MIT','LICENSE-APACHE','WinRust-MIT.txt'){
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dst
 }
 # The optional upstream dependency is only available in a WinRust workspace.

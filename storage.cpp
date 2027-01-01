@@ -54,7 +54,7 @@ struct Data
     vector<App> apps;
     V largest, review;
     vector<pair<S, U>> types;
-    int skipped = 0;
+    int skipped = 0, batched = 0;
     DWORD rootError = ERROR_SUCCESS;
 };
 atomic<bool> stopScan;
@@ -214,7 +214,9 @@ U began;
 // Parallel directory scan
 // Build a parent-first tree, publish bounded map previews, then aggregate directory sizes.
 // Start one scan at a time because cancellation and progress counters are shared.
-void scan(Data &d, S root)
+#include "enumeration.h"
+bool preferBatches = false;
+void scan(Data &d, S root, bool requestBatch = false)
 {
     // The group identifies the first directory below the root. Files directly in the
     // root are grouped separately so deep paths still contribute to a single preview block.
@@ -226,6 +228,7 @@ void scan(Data &d, S root)
     d.rootError = resolveFolder(root);
     if (d.rootError != ERROR_SUCCESS)
         return;
+    const bool useBatch = requestBatch && ntfsFolder(root);
     auto &a = d.nodes;
     a.reserve(32768);
     a.push_back({root, 0, -1, true});
@@ -297,6 +300,7 @@ void scan(Data &d, S root)
     auto work = [&] {
         try
         {
+            vector<U> block;
             vector<Item> batch;
             batch.reserve(512);
             for (;;)
@@ -312,12 +316,21 @@ void scan(Data &d, S root)
                     ++active;
                 }
                 int skipped = 0;
+                bool batched = false;
                 // Commit a batch as a unit. Only the last batch retires this directory from active work.
                 auto merge = [&](bool finished) {
                     lock_guard lock(gate);
                     U bytes = 0;
                     int count = 0;
                     bool spawned = false;
+                    // Group mappings stay stable until the batch releases the lock.
+                    auto &section = groupTypes[max(0, job.group)];
+                    int lastKind = -1;
+                    bool review = false;
+                    U *sectionBytes = nullptr;
+                    auto &kids = a[job.id].kids;
+                    if (kids.empty())
+                        kids.reserve(batch.size());
                     // Append parents before their children. The final reverse pass depends on this ordering.
                     for (auto &entry : batch)
                     {
@@ -350,13 +363,20 @@ void scan(Data &d, S root)
                                         ch += 32;
                                 }
                             }
-                            auto [it, added] = extensions.try_emplace(e, int(d.types.size()));
-                            if (added)
-                                d.types.emplace_back(e, 0);
-                            node.kind = it->second;
-                            d.types[node.kind].second += node.bytes;
-                            groupTypes[max(0, job.group)][node.kind] += node.bytes;
-                            if (e == L".tmp" || e == L".dmp" || e == L".bak" || e == L".log" || e == L".old")
+                            // Common runs of one extension need only one pair of hash lookups.
+                            if (lastKind < 0 || d.types[lastKind].first != e)
+                            {
+                                auto [it, added] = extensions.try_emplace(e, int(d.types.size()));
+                                if (added)
+                                    d.types.emplace_back(e, 0);
+                                lastKind = it->second;
+                                sectionBytes = &section[lastKind];
+                                review = e == L".tmp" || e == L".dmp" || e == L".bak" || e == L".log" || e == L".old";
+                            }
+                            node.kind = lastKind;
+                            d.types[lastKind].second += node.bytes;
+                            *sectionBytes += node.bytes;
+                            if (review)
                                 d.review.push_back(j);
                         }
                     }
@@ -370,6 +390,8 @@ void scan(Data &d, S root)
                     if (finished)
                     {
                         --active;
+                        if (batched)
+                            ++d.batched;
                         ++done;
                     }
                     if ((count && files.load() == count) || GetTickCount64() >= nextFrame)
@@ -381,45 +403,50 @@ void scan(Data &d, S root)
                     if (spawned || !active || stopScan)
                         ready.notify_all();
                 };
-                WIN32_FIND_DATAW fd;
-                HANDLE h = FindFirstFileExW(join(extended(job.folder), L"*").c_str(), FindExInfoBasic, &fd,
-                                            FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
-                if (h == INVALID_HANDLE_VALUE)
-                {
-                    DWORD error = GetLastError();
-                    if (error != ERROR_FILE_NOT_FOUND)
+                auto accept = [&](const wchar_t *n, size_t length, DWORD attributes, U bytes) {
+                    if ((length == 1 && n[0] == L'.') || (length == 2 && n[0] == L'.' && n[1] == L'.'))
+                        return;
+                    if (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
                     {
-                        if (!job.id)
-                            d.rootError = error;
                         ++skipped;
+                        return;
+                    }
+                    bool dir = (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                    batch.push_back({S(n, length), dir ? 0 : bytes, job.id, dir});
+                    if (batch.size() == 512)
+                        merge(false);
+                };
+                DWORD error = ERROR_SUCCESS;
+                batched = useBatch && readDirectoryBatch(job.folder, block, accept, error);
+                if (!batched && !stopScan)
+                {
+                    WIN32_FIND_DATAW fd;
+                    HANDLE h = FindFirstFileExW(join(extended(job.folder), L"*").c_str(), FindExInfoBasic, &fd,
+                                                FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+                    if (h == INVALID_HANDLE_VALUE)
+                    {
+                        error = GetLastError();
+                        if (error == ERROR_FILE_NOT_FOUND)
+                            error = ERROR_SUCCESS;
+                    }
+                    else
+                    {
+                        unique_ptr<void, decltype(&FindClose)> handle(h, FindClose);
+                        do
+                        {
+                            accept(fd.cFileName, wcslen(fd.cFileName), fd.dwFileAttributes,
+                                   (U(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow);
+                        } while (!stopScan && FindNextFileW(h, &fd));
+                        error = GetLastError();
+                        if (error == ERROR_NO_MORE_FILES)
+                            error = ERROR_SUCCESS;
                     }
                 }
-                else
+                if (!stopScan && error)
                 {
-                    unique_ptr<void, decltype(&FindClose)> handle(h, FindClose);
-                    do
-                    {
-                        auto n = fd.cFileName;
-                        if (n[0] == L'.' && (!n[1] || (n[1] == L'.' && !n[2])))
-                            continue;
-                        // Skip nested links and junctions to avoid cycles or crossing into another tree.
-                        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
-                        {
-                            ++skipped;
-                            continue;
-                        }
-                        bool dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                        batch.push_back({n, dir ? 0 : ((U(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow), job.id, dir});
-                        if (batch.size() == 512)
-                            merge(false);
-                    } while (!stopScan && FindNextFileW(h, &fd));
-                    DWORD error = GetLastError();
-                    if (!stopScan && error != ERROR_NO_MORE_FILES)
-                    {
-                        if (!job.id)
-                            d.rootError = error;
-                        ++skipped;
-                    }
+                    if (!job.id)
+                        d.rootError = error;
+                    ++skipped;
                 }
                 merge(true);
             }
@@ -512,7 +539,7 @@ void resetInteraction();
 
 bool busy = false, appsBusy = false;
 
-// Page IDs follow the original tab order. Page 2 was merged into the disk map.
+// Keep existing shortcuts stable. Duplicates reuses the former file-types page ID.
 // current indexes nodes, chosen indexes apps, and hover indexes the current hit list.
 int page = 0, current = 0, scroll = 0, rows = 0, hover = -1, chosen = -1;
 S status = L"Choose a drive or folder to see what takes up space.", filter;
@@ -567,14 +594,14 @@ void start(S p)
     }
     try
     {
-        worker = thread([p] {
+        worker = thread([p, fast = preferBatches] {
             try
             {
                 auto result = make_unique<Data>();
                 if (p.empty())
                     inventory(*result);
                 else
-                    scan(*result, p);
+                    scan(*result, p, fast);
                 completedScan = move(result);
             }
             catch (...)
@@ -681,6 +708,7 @@ enum
     LayoutMenu,
     PickType,
     Options,
+    CompareCopies,
     Export
 };
 
@@ -757,6 +785,7 @@ C accent = RGB(93, 235, 196), strong = RGB(14, 115, 99), faded = RGB(35, 43, 55)
 
 // Keep small nonzero matches distinguishable from zero and partial matches from 100%.
 #include "appearance.h"
+#include "duplicates.h"
 #include "reports.h"
 S percent(U value, U sum)
 {
@@ -1018,11 +1047,20 @@ void layoutMenu(POINT pt)
     option(5, tr(L"Vertical strips", L"Вертикальные полосы", L"Franjas verticales"), layout.tiles == 2);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, 6, tr(L"Reset layout", L"Сбросить вид", L"Restablecer vista"));
+    option(7, tr(L"Batch NTFS reads", L"Пакетное чтение NTFS", L"Lectura NTFS por lotes"), preferBatches);
     addPreferences(menu);
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win, nullptr);
     DestroyMenu(menu);
     if (!cmd)
         return;
+    if (cmd == 7)
+    {
+        preferBatches = !preferBatches;
+        status = tr(L"Scan mode changed for the next scan.", L"Режим изменён для следующего поиска.",
+                    L"Nuevo modo para el próximo análisis.");
+        redraw();
+        return;
+    }
     if (cmd >= 10)
     {
         if (cmd >= 20)
@@ -1235,7 +1273,7 @@ void drawLive(int w, int h)
     label({156, 15, w - 184, 57},
           stopScan    ? L"Stopping..."
           : p.sorting ? tr(L"Finishing results", L"Подготовка итогов", L"Finalizando")
-                      : L"Scanning   /   " + p.root,
+                      : tr(L"Scanning   /   ", L"Сканирование   /   ", L"Analizando   /   ") + p.root,
           mint, 1);
     int col = (w - 48) / 4;
     auto stat = [&](int i, S caption, S value) {
@@ -1310,6 +1348,8 @@ void drawLive(int w, int h)
 int countRows()
 {
     auto &d = *dataSet;
+    if (page == 2)
+        return int(copies.ids.size());
     if (page == 3)
         return (int)visibleApps.size();
     if (d.nodes.empty())
@@ -1349,17 +1389,33 @@ void paint(int w, int h)
     }
     if (busy && !appsBusy)
     {
-        drawLive(w, h);
+        if (comparing)
+        {
+            label({24, 85, w - 24, 142},
+                  stopScan ? tr(L"Stopping...", L"Остановка...", L"Deteniendo...")
+                           : tr(L"Comparing file contents", L"Сравнение файлов", L"Comparando archivos"),
+                  ink, 2);
+            int count = candidates.load(), done = inspected.load();
+            label({24, 152, w - 24, 198},
+                  digits(done) + L" / " + digits(count) + tr(L" candidates", L" файлов", L" candidatos"), mint, 1);
+            box({24, 215, w - 24, 224}, hot);
+            if (count)
+                box({24, 215, 24 + int(double(w - 48) * done / count), 224}, mint);
+        }
+        else
+            drawLive(w, h);
         return;
     }
-    S tabs[] = {
-        tr(L"Disk map", L"Карта диска", L"Mapa de disco"), tr(L"Largest files", L"Крупные файлы", L"Más grandes"), L"",
-        tr(L"Applications", L"Приложения", L"Aplicaciones"), tr(L"Cleanup review", L"Очистка", L"Revisar archivos")};
+    S tabs[] = {tr(L"Disk map", L"Карта диска", L"Mapa de disco"),
+                tr(L"Largest files", L"Крупные файлы", L"Más grandes"), tr(L"Duplicates", L"Дубликаты", L"Duplicados"),
+                tr(L"Applications", L"Приложения", L"Aplicaciones"),
+                tr(L"Cleanup review", L"Очистка", L"Revisar archivos")};
     int tabX = 24;
-    for (int i : {0, 1, 3, 4})
+    for (int i : {0, 1, 3, 4, 2})
     {
-        button(tabX, 76, 137, tabs[i], Tab, i, page == i);
-        tabX += 145;
+        int step = min(145, (w - 200) / 5);
+        button(tabX, 76, step - 5, tabs[i], Tab, i, page == i);
+        tabX += step;
     }
     if (!busy && page == 0 && !d.nodes.empty())
         button(w - 170, 76, 146,
@@ -1415,6 +1471,20 @@ void paint(int w, int h)
                  L"Выберите диск или перетащите сюда папку.", L"Elige un disco o arrastra una carpeta aquí."),
               muted, 0, DT_CENTER);
     }
+    else if (page == 2)
+    {
+        S summary = copies.checked
+                        ? digits(copies.count) + tr(L" groups   /   ", L" групп   /   ", L" grupos   /   ") +
+                              sizeText(copies.extra) + tr(L" in extra copies", L" в копиях", L" en copias adicionales")
+                        : tr(L"Compare all files under ", L"Сравнить файлы в ", L"Comparar archivos en ") + path(d, 0);
+        label({24, 120, w - 230, 170}, summary, ink, 1);
+        button(w - 217, 127, 193, tr(L"Check duplicates", L"Найти дубликаты", L"Buscar duplicados"), CompareCopies, 0,
+               true);
+        if (copies.checked)
+            footer = digits(copies.aliases) +
+                     tr(L" hard links ignored   /   ", L" ссылок   /   ", L" enlaces omitidos   /   ") +
+                     digits(copies.unreadable) + tr(L" skipped reads", L" пропусков", L" lecturas omitidas");
+    }
     else
     {
         auto &root = d.nodes[page == 0 ? current : 0];
@@ -1446,7 +1516,11 @@ void paint(int w, int h)
     {
         if (!n)
             label({24, 180, right, page == 0 ? listArea.bottom : h - 120},
-                  tr(L"No items to display", L"Список пуст", L"Sin elementos"), muted, 1, DT_CENTER);
+                  page == 2 && !copies.checked
+                      ? tr(L"Read-only check of nonempty files. No files will be removed.",
+                           L"Проверка без удаления файлов.", L"Solo lectura. No se eliminará ningún archivo.")
+                      : tr(L"No items to display", L"Список пуст", L"Sin elementos"),
+                  muted, 1, DT_CENTER);
         for (int k = 0; k < rows && k + scroll < n; k++)
         {
             int i = k + scroll, y = 180 + k * 42, id = -1, action = Enter;
@@ -1463,9 +1537,11 @@ void paint(int w, int h)
             }
             else
             {
-                id = (page == 0 ? d.nodes[current].kids : page == 1 ? d.largest : d.review)[i];
+                id = (page == 0 ? d.nodes[current].kids : page == 1 ? d.largest : page == 2 ? copies.ids : d.review)[i];
                 auto &a = d.nodes[id];
                 t = (a.dir ? L"▸   " : L"") + a.name;
+                if (page == 2)
+                    t = L"#" + to_wstring(copies.groups[i]) + L"    " + t;
                 size = a.bytes;
                 hint = path(d, id);
                 if (page)
@@ -1490,7 +1566,9 @@ void paint(int w, int h)
             if (pad)
             {
                 RECT opts{right - pad, y, right, y + 38};
-                if (hit(opts, Options, id, L"Item options   /   Ctrl-click a block or right-click a row"))
+                if (hit(opts, Options, id,
+                        tr(L"Item options   /   Ctrl-click a block or right-click a row",
+                           L"Меню   /   Ctrl + щелчок по блоку", L"Opciones   /   Ctrl + clic en un bloque")))
                     box(opts, hot);
                 label(opts, L"\u22ef", muted, 1, DT_CENTER);
             }
@@ -1507,7 +1585,8 @@ void paint(int w, int h)
         }
     }
     if (!busy && page == 0 && !d.nodes.empty())
-        footer += L"    /    Right-click map to go back";
+        footer += tr(L"    /    Right-click map to go back", L"    /    Назад правой кнопкой",
+                     L"    /    Clic derecho para volver");
     if (!busy && hover >= 0 && hover < (int)hits.size() && !hits[hover].hint.empty())
         footer = hits[hover].hint;
     label({24, h - 44, w - 200, h - 6}, footer, muted);
@@ -1532,6 +1611,9 @@ void run(int act, int id)
     auto &d = *dataSet;
     switch (act)
     {
+    case CompareCopies:
+        checkCopies();
+        break;
     case Tab:
         page = id;
         scroll = 0;
@@ -1704,6 +1786,23 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         worker.join();
         busy = false;
         resultReady = false;
+        if (comparing)
+        {
+            comparing = false;
+            if (pendingCopies.checked && !stopScan)
+            {
+                copies = move(pendingCopies);
+                scroll = 0;
+                status = tr(L"Comparison complete.", L"Сравнение завершено.", L"Comparación completa.");
+            }
+            else
+                status = stopScan ? tr(L"Comparison cancelled.", L"Сравнение отменено.", L"Comparación cancelada.")
+                                  : tr(L"Comparison failed.", L"Ошибка сравнения.", L"Error de comparación.");
+            pendingCopies = {};
+            resetInteraction();
+            redraw();
+            return 0;
+        }
         auto d = move(completedScan);
         live = Preview{};
         liveMatch.clear();
@@ -1730,6 +1829,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             status = digits(files.load()) + L" files in " + durationText(GetTickCount64() - began) + L"    /    " +
                      to_wstring(d->skipped) + L" skipped or inaccessible    /    Logical sizes";
             d->apps = move(dataSet->apps);
+            copies = {};
             dataSet = move(d);
             typeQuery.clear();
             tv = TypeView{};
@@ -1932,9 +2032,9 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             run(Rescan, 0);
             return 0;
         }
-        if (!busy && (GetKeyState(VK_CONTROL) & 0x8000) && w >= '1' && w <= '4')
+        if (!busy && (GetKeyState(VK_CONTROL) & 0x8000) && w >= '1' && w <= '5')
         {
-            constexpr int pages[] = {0, 1, 3, 4};
+            constexpr int pages[] = {0, 1, 3, 4, 2};
             run(Tab, pages[w - '1']);
             return 0;
         }
@@ -2123,6 +2223,39 @@ extern "C" int storage_main()
             return 65;
         return 0;
     }
+    if (argc == 3 && S(args[1]) == L"--copies-test")
+    {
+        Data d;
+        scan(d, args[2], true);
+        if (d.nodes.empty() || d.rootError || d.nodes[0].bytes != 15)
+            return 71;
+
+        auto result = compareFiles(d);
+        if (result.count || result.ids.size())
+            return 72;
+        stopScan = true;
+        if (compareFiles(d).checked)
+            return 73;
+        return 0;
+    }
+    if (argc == 3 && S(args[1]) == L"--matches-test")
+    {
+        Data d;
+        scan(d, args[2], true);
+        if (d.nodes.empty() || d.rootError)
+            return 74;
+        auto result = compareFiles(d);
+        if (result.count != 2 || result.ids.size() != 5 || result.extra != 300008 || result.unreadable)
+            return 75;
+        if (result.aliases != int(d.nodes.size()) - 9)
+            return 76;
+        Data ordinary;
+        scan(ordinary, args[2]);
+        if (ordinary.nodes.size() != d.nodes.size() || ordinary.nodes[0].bytes != d.nodes[0].bytes ||
+            ordinary.skipped != d.skipped)
+            return 77;
+        return 0;
+    }
     // Check scan totals against the 15-byte tree created by test.ps1.
     if (argc >= 3 && S(args[1]) == L"--test")
     {
@@ -2149,7 +2282,7 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.6  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.7  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                         CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
@@ -2512,6 +2645,29 @@ extern "C" int storage_main()
     }
 
     // Render all four pages using synthetic data without scanning a real drive.
+    if (argc == 3 && S(args[1]) == L"--compare-ui")
+    {
+        testingUI = true;
+        scan(*dataSet, args[2]);
+        run(Tab, 2);
+        run(CompareCopies, 0);
+        if (!busy || !comparing)
+            return 78;
+        while (!resultReady)
+            Sleep(5);
+        SendMessageW(win, WM_APP + 1, 0, 0);
+        SendMessageW(win, WM_PAINT, 0, 0);
+        if (busy || comparing || countRows() != 5 || !copies.checked)
+            return 79;
+        run(CompareCopies, 0);
+        stopScan = true;
+        while (!resultReady)
+            Sleep(5);
+        SendMessageW(win, WM_APP + 1, 0, 0);
+        if (busy || comparing || countRows() != 5)
+            return 80;
+        return 0;
+    }
     if (argc == 2 && S(args[1]) == L"--appearance-test")
     {
         testingUI = true;
@@ -2525,7 +2681,7 @@ extern "C" int storage_main()
                     return 66;
                 if (abs(lightness(ink) - lightness(bg)) < 80)
                     return 67;
-                for (int tab : {0, 1, 3, 4})
+                for (int tab : {0, 1, 3, 4, 2})
                 {
                     page = tab;
                     SendMessageW(win, WM_PAINT, 0, 0);
@@ -2543,7 +2699,7 @@ extern "C" int storage_main()
         d.apps = {{L"Example", L"Publisher", L"", 10}};
         *dataSet = move(d);
         refreshApps();
-        for (int tab : {0, 1, 3, 4})
+        for (int tab : {0, 1, 3, 4, 2})
         {
             page = tab;
             RedrawWindow(win, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
