@@ -81,7 +81,8 @@ S join(S a, const S &b)
 {
     if (!a.empty() && a.back() != L'\\')
         a += L'\\';
-    return a + b;
+    a += b;
+    return a;
 }
 
 // Prepare long local and UNC paths for Win32 without adding a second extended prefix.
@@ -122,12 +123,24 @@ DWORD resolveFolder(S &p)
 // Reconstruct a path on demand. Storing only leaf names saves space on large volumes.
 S path(const Data &d, int i)
 {
-    V ids;
+    // Walk parent links twice instead of allocating and copying each intermediate path.
+    size_t length = 0;
+    for (int j = i; j >= 0; j = d.nodes[j].parent)
+    {
+        const auto &entry = d.nodes[j];
+        length += entry.name.size();
+        if (entry.parent >= 0 && !d.nodes[entry.parent].name.ends_with(L'\\'))
+            ++length;
+    }
+    S s(length, L'\0');
     for (; i >= 0; i = d.nodes[i].parent)
-        ids.push_back(i);
-    S s;
-    for (auto k = ids.rbegin(); k != ids.rend(); ++k)
-        s = join(move(s), d.nodes[*k].name);
+    {
+        const auto &entry = d.nodes[i];
+        length -= entry.name.size();
+        copy(entry.name.begin(), entry.name.end(), s.data() + length);
+        if (entry.parent >= 0 && !d.nodes[entry.parent].name.ends_with(L'\\'))
+            s[--length] = L'\\';
+    }
     return s;
 }
 
@@ -347,7 +360,6 @@ void scan(Data &d, S root, bool requestBatch = false)
                         {
                             bytes += node.bytes;
                             ++count;
-                            d.largest.push_back(j);
                             auto dot = node.name.rfind(L'.');
                             S e = dot == S::npos ? L"No extension" : node.name.substr(dot);
                             if (dot != S::npos)
@@ -476,19 +488,32 @@ void scan(Data &d, S root, bool requestBatch = false)
     publish(true);
     // Walk backwards so every child has a final size before its parent sorts and sums it.
     auto bySize = [&](int i, int j) { return a[i].bytes > a[j].bytes; };
+    // Retain at most 1000 indices. The smallest retained file stays at the heap root.
+    constexpr size_t cap = 1000;
+    auto &ranked = d.largest;
+    ranked.reserve(min(cap, a.size()));
     for (int i = int(a.size()) - 1; i >= 0 && !stopScan; --i)
     {
         if (a[i].dir)
             sort(a[i].kids.begin(), a[i].kids.end(), bySize);
+        else if (ranked.size() < cap)
+        {
+            ranked.push_back(i);
+            if (ranked.size() == cap)
+                make_heap(ranked.begin(), ranked.end(), bySize);
+        }
+        else if (a[i].bytes > a[ranked.front()].bytes)
+        {
+            pop_heap(ranked.begin(), ranked.end(), bySize);
+            ranked.back() = i;
+            push_heap(ranked.begin(), ranked.end(), bySize);
+        }
         if (i)
             a[a[i].parent].bytes += a[i].bytes;
     }
     if (stopScan)
         return;
-    auto end = d.largest.begin() + min<size_t>(1000, d.largest.size());
-    // Only the first 1,000 files are displayed. Avoid sorting the rest of the volume.
-    partial_sort(d.largest.begin(), end, d.largest.end(), bySize);
-    d.largest.erase(end, d.largest.end());
+    sort(ranked.begin(), ranked.end(), bySize);
     sort(d.review.begin(), d.review.end(), bySize);
 }
 
@@ -670,6 +695,52 @@ C bg = RGB(15, 19, 25), panel = RGB(25, 31, 40), muted = RGB(160, 175, 192), ink
 C colors[] = {RGB(26, 116, 111), RGB(52, 84, 147), RGB(121, 77, 147), RGB(147, 79, 57),
               RGB(44, 105, 139), RGB(83, 98, 151), RGB(135, 97, 47)};
 HDC dc;
+// One display-compatible surface per role. Never delete a selected GDI bitmap.
+struct Surface
+{
+    HDC context = nullptr;
+    HBITMAP bitmap = nullptr;
+    HGDIOBJ original = nullptr;
+    int w = 0, h = 0;
+    void clear()
+    {
+        if (context && original)
+            SelectObject(context, original);
+        if (context)
+            DeleteDC(context);
+        if (bitmap)
+            DeleteObject(bitmap);
+        context = nullptr;
+        bitmap = nullptr;
+        original = nullptr;
+        w = h = 0;
+    }
+    ~Surface()
+    {
+        clear();
+    }
+    bool ensure(HDC reference, int width, int height)
+    {
+        if (context && width == w && height == h)
+            return true;
+        clear();
+        if (width <= 0 || height <= 0)
+            return false;
+        context = CreateCompatibleDC(reference);
+        if (context)
+            bitmap = CreateCompatibleBitmap(reference, width, height);
+        if (bitmap)
+            original = SelectObject(context, bitmap);
+        if (!original)
+        {
+            clear();
+            return false;
+        }
+        w = width;
+        h = height;
+        return true;
+    }
+} frameBuffer;
 HFONT fonts[4];
 
 // Drawing and interaction
@@ -716,13 +787,12 @@ enum
 // Fill a rectangle and release the short-lived GDI brush.
 void box(RECT r, C c)
 {
-    auto b = CreateSolidBrush(c);
-    FillRect(dc, &r, b);
-    DeleteObject(b);
+    SetDCBrushColor(dc, c);
+    FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 }
 
 // Draw a single clipped line. Treat ampersands in file names as literal characters.
-void label(RECT r, S t, C c = ink, int f = 0, int align = DT_LEFT)
+void label(RECT r, const S &t, C c = ink, int f = 0, int align = DT_LEFT)
 {
     SelectObject(dc, fonts[f]);
     SetTextColor(dc, c);
@@ -732,7 +802,7 @@ void label(RECT r, S t, C c = ink, int f = 0, int align = DT_LEFT)
 // Register a target in draw order and tell the caller whether to paint its hover state.
 bool hit(RECT r, int act, int i = 0, S hint = L"")
 {
-    hits.push_back({r, act, i, hint});
+    hits.push_back({r, act, i, move(hint)});
     return hover == (int)hits.size() - 1;
 }
 
@@ -740,9 +810,8 @@ bool hit(RECT r, int act, int i = 0, S hint = L"")
 bool highContrast = false;
 void outline(RECT area, C color)
 {
-    auto border = CreateSolidBrush(color);
-    FrameRect(dc, &area, border);
-    DeleteObject(border);
+    SetDCBrushColor(dc, color);
+    FrameRect(dc, &area, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 }
 void button(int x, int y, int w, S t, int act, int id = 0, bool accent = false)
 {
@@ -824,7 +893,8 @@ struct TypeView
 {
     int folder = -1, offset = 0, cached = -2;
     vector<U> totals, matched;
-    V order;
+    V order, filtered;
+    S query;
 };
 TypeView tv;
 RECT typeArea{};
@@ -847,6 +917,7 @@ void prepareTypes()
         tv.offset = 0;
         tv.totals.assign(d.types.size(), 0);
         tv.order.clear();
+        tv.query.clear();
         if (!current)
         {
             for (int i = 0; i < int(d.types.size()); ++i)
@@ -945,7 +1016,7 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
               tr(L"Click a type to highlight", L"Выберите тип файлов", L"Elige un tipo de archivo"), muted);
         y += 30;
     }
-    V found;
+    auto &found = tv.filtered;
     bool search = !busy && !typeQuery.empty();
     if (!busy)
     {
@@ -961,10 +1032,16 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
             if (hit(clearText, PickType, -2, tr(L"Clear search", L"Очистить поиск", L"Borrar búsqueda")))
                 box(clearText, hot);
             label(clearText, L"\u00d7", accent, 1, DT_CENTER);
-            for (int id : order)
-                if (FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | NORM_IGNORECASE, types[id].first.c_str(),
-                                    -1, typeQuery.c_str(), -1, nullptr, nullptr, nullptr, 0) >= 0)
-                    found.push_back(id);
+            if (tv.query != typeQuery)
+            {
+                tv.query = typeQuery;
+                found.clear();
+                for (int id : order)
+                    if (FindNLSStringEx(LOCALE_NAME_USER_DEFAULT, FIND_FROMSTART | NORM_IGNORECASE,
+                                        types[id].first.c_str(), -1, typeQuery.c_str(), -1, nullptr, nullptr, nullptr,
+                                        0) >= 0)
+                        found.push_back(id);
+            }
         }
         y += 34;
     }
@@ -1393,6 +1470,27 @@ int countRows()
 }
 
 // Rebuild visible targets every frame. Live disk scans replace the normal tab content.
+// Device queries may touch removable and network volumes. Never repeat them on every hover.
+DWORD driveMask = 0;
+U drivesUntil = 0;
+DWORD fixedDrives()
+{
+    const U now = GetTickCount64();
+    if (now >= drivesUntil)
+    {
+        DWORD present = GetLogicalDrives();
+        driveMask = 0;
+        for (int i = 0; i < 26; ++i)
+            if (present & (1u << i))
+            {
+                wchar_t root[] = {wchar_t('A' + i), L':', L'\\', 0};
+                if (GetDriveTypeW(root) == DRIVE_FIXED)
+                    driveMask |= 1u << i;
+            }
+        drivesUntil = now + 10000;
+    }
+    return driveMask;
+}
 void paint(int w, int h)
 {
     hits.clear();
@@ -1410,13 +1508,12 @@ void paint(int w, int h)
         if (!d.nodes.empty())
             button(x -= 108, 21, 100, tr(L"Rescan", L"Обновить", L"Repetir"), Rescan);
         button(149, 21, 105, tr(L"Layout  \u25be", L"Вид  \u25be", L"Vista  \u25be"), LayoutMenu);
-        DWORD drives = GetLogicalDrives();
+        DWORD drives = fixedDrives();
         for (int i = 0; i < 26 && x > 322; i++)
             if (drives & (1 << i))
             {
                 S p = S(1, wchar_t('A' + i)) + L":\\";
-                if (GetDriveTypeW(p.c_str()) == DRIVE_FIXED)
-                    button(x -= 60, 21, 52, p.substr(0, 2), Drive, i);
+                button(x -= 60, 21, 52, p.substr(0, 2), Drive, i);
             }
     }
     if (busy && !appsBusy)
@@ -1825,6 +1922,10 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
+    case WM_DEVICECHANGE:
+        drivesUntil = 0;
+        redraw();
+        return 0;
     case WM_GETMINMAXINFO:
         ((MINMAXINFO *)l)->ptMinTrackSize = {820, 520};
         return 0;
@@ -2245,36 +2346,30 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         return 0;
     case WM_ERASEBKGND:
         return 1;
-    // Render into a temporary bitmap to reduce flicker. Fall back to the window DC if allocation fails.
+    case WM_DISPLAYCHANGE:
+        frameBuffer.clear();
+        redraw();
+        break;
+    case WM_SIZE:
+        if (w == SIZE_MINIMIZED)
+            frameBuffer.clear();
+        break;
     case WM_PAINT: {
-        PAINTSTRUCT ps;
+        PAINTSTRUCT ps{};
         auto out = BeginPaint(hwnd, &ps);
-        RECT r;
+        RECT r{};
         GetClientRect(hwnd, &r);
-        if (IsRectEmpty(&r))
+        if (out && !IsRectEmpty(&r))
         {
-            EndPaint(hwnd, &ps);
-            return 0;
-        }
-        dc = CreateCompatibleDC(out);
-        auto bm = CreateCompatibleBitmap(out, r.right, r.bottom);
-        if (!dc || !bm)
-        {
-            if (dc)
-                DeleteDC(dc);
-            if (bm)
-                DeleteObject(bm);
-            dc = out;
+            bool buffered = frameBuffer.ensure(out, r.right, r.bottom);
+            dc = buffered ? frameBuffer.context : out;
             renderClient(r.right, r.bottom);
-            EndPaint(hwnd, &ps);
-            return 0;
+            if (buffered && !BitBlt(out, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY))
+            {
+                dc = out;
+                renderClient(r.right, r.bottom);
+            }
         }
-        auto old = SelectObject(dc, bm);
-        renderClient(r.right, r.bottom);
-        BitBlt(out, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);
-        SelectObject(dc, old);
-        DeleteObject(bm);
-        DeleteDC(dc);
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -2284,6 +2379,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
+        frameBuffer.clear();
         stopScan = true;
         PostQuitMessage(0);
         return 0;
@@ -2519,7 +2615,7 @@ extern "C" int storage_main()
         auto valid = []() {
             auto &d = *dataSet;
             if (d.nodes.empty() || d.nodes.front().bytes != 65808 || d.largest.size() != 1000 ||
-                d.review.size() != 64 || files != 1154 || d.skipped != 0)
+                d.largest.capacity() > 1000 || d.review.size() != 64 || files != 1154 || d.skipped != 0)
                 return false;
             U bytes = 0;
             for (auto &t : d.types)
