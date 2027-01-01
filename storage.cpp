@@ -66,13 +66,13 @@ S sizeText(U n)
 {
     double v = (double)n;
     int i = 0;
-    while (v >= 1024 && i < 5)
+    while (i < 6 && v >= (i ? 1023.995 : 1024.0))
     {
         v /= 1024;
         ++i;
     }
     wchar_t s[64];
-    swprintf_s(s, L"%.*f %s", i ? 2 : 0, v, L"B\0\0\0KiB\0MiB\0GiB\0TiB\0PiB" + i * 4);
+    swprintf_s(s, L"%.*f %s", i ? 2 : 0, v, L"B\0\0\0KiB\0MiB\0GiB\0TiB\0PiB\0EiB" + i * 4);
     return s;
 }
 
@@ -502,7 +502,7 @@ POINT mousePoint(LPARAM l)
 }
 
 unique_ptr<Data> dataSet = make_unique<Data>();
-thread worker;
+thread worker, reportThread;
 
 // The worker publishes this pointer before setting resultReady. The UI joins the worker
 // before taking ownership, even when the timer delivers the completion notification.
@@ -544,7 +544,7 @@ void refreshApps()
 // Keep the last good result visible to the UI until the replacement is ready.
 void start(S p)
 {
-    if (busy)
+    if (busy || reportThread.joinable())
         return;
     began = GetTickCount64();
     previewType = -1;
@@ -637,8 +637,9 @@ void choose()
 }
 
 using C = COLORREF;
-const C bg = RGB(15, 19, 25), panel = RGB(25, 31, 40), muted = RGB(160, 175, 192), ink = RGB(242, 247, 253),
-        mint = RGB(99, 227, 191), hot = RGB(44, 59, 73);
+C actionText = RGB(10, 16, 24);
+C bg = RGB(15, 19, 25), panel = RGB(25, 31, 40), muted = RGB(160, 175, 192), ink = RGB(242, 247, 253),
+  mint = RGB(99, 227, 191), hot = RGB(44, 59, 73);
 C colors[] = {RGB(26, 116, 111), RGB(52, 84, 147), RGB(121, 77, 147), RGB(147, 79, 57),
               RGB(44, 105, 139), RGB(83, 98, 151), RGB(135, 97, 47)};
 HDC dc;
@@ -679,7 +680,8 @@ enum
     Show,
     LayoutMenu,
     PickType,
-    Options
+    Options,
+    Export
 };
 
 // Fill a rectangle and release the short-lived GDI brush.
@@ -710,8 +712,8 @@ void button(int x, int y, int w, S t, int act, int id = 0, bool accent = false)
 {
     RECT r{x, y, x + w, y + 36};
     bool over = hit(r, act, id);
-    box(r, accent ? (over ? RGB(144, 246, 212) : mint) : (over ? hot : panel));
-    label(r, t, accent ? bg : ink, 1, DT_CENTER);
+    box(r, accent ? (over ? muted : mint) : (over ? hot : panel));
+    label(r, t, accent ? actionText : ink, 1, DT_CENTER);
 }
 S digits(U);
 
@@ -751,9 +753,11 @@ void saveLayout()
         RegSetKeyValueW(HKEY_CURRENT_USER, layoutKey, L"Layout1", REG_BINARY, &layout, sizeof(layout)) != ERROR_SUCCESS)
         status = L"Layout changed for this session. Windows could not save the preference.";
 }
-constexpr C accent = RGB(93, 235, 196), strong = RGB(14, 115, 99), faded = RGB(35, 43, 55);
+C accent = RGB(93, 235, 196), strong = RGB(14, 115, 99), faded = RGB(35, 43, 55);
 
 // Keep small nonzero matches distinguishable from zero and partial matches from 100%.
+#include "appearance.h"
+#include "reports.h"
 S percent(U value, U sum)
 {
     if (!value || !sum)
@@ -872,14 +876,14 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
     int x = contentWidth(w) - 10, r = w - 24, end = h - 53;
     typeArea = {x, top, r, end};
     box(typeArea, panel);
-    label({x + 10, top, r - 68, top + 32}, L"File types", ink, 1);
+    label({x + 10, top, r - 68, top + 32}, tr(L"File types", L"Типы файлов", L"Tipos de archivo"), ink, 1);
     bool filtering = active >= 0 && active < int(types.size());
     if (filtering)
     {
         RECT clear{r - 64, top + 2, r - 4, top + 31};
-        if (hit(clear, PickType, -1, L"Clear file type"))
+        if (hit(clear, PickType, -1, tr(L"Clear file type", L"Снять выделение", L"Borrar selección")))
             box(clear, hot);
-        label(clear, L"Clear", accent, 1, DT_CENTER);
+        label(clear, tr(L"Clear", L"Сброс", L"Borrar"), accent, 1, DT_CENTER);
     }
     else
         label({r - 73, top, r - 10, top + 32}, digits(order.size()), muted, 0, DT_RIGHT);
@@ -893,7 +897,8 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
     }
     else
     {
-        label({x + 10, y, r - 3, y + 25}, L"Click a type to highlight", muted);
+        label({x + 10, y, r - 3, y + 25},
+              tr(L"Click a type to highlight", L"Выберите тип файлов", L"Elige un tipo de archivo"), muted);
         y += 30;
     }
     V found;
@@ -902,12 +907,14 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
     {
         RECT field{x + 7, y, r - 7, y + 29};
         box(field, bg);
-        label({x + 13, y, r - 12, y + 29}, search ? typeQuery : L"Type to find extension", search ? ink : muted);
+        label({x + 13, y, r - 12, y + 29},
+              search ? typeQuery : tr(L"Type to find extension", L"Поиск расширения", L"Buscar extensión"),
+              search ? ink : muted);
         if (search)
         {
             RECT clearText{r - 38, y, r - 7, y + 29};
             box(clearText, bg);
-            if (hit(clearText, PickType, -2, L"Clear search"))
+            if (hit(clearText, PickType, -2, tr(L"Clear search", L"Очистить поиск", L"Borrar búsqueda")))
                 box(clearText, hot);
             label(clearText, L"\u00d7", accent, 1, DT_CENTER);
             for (int id : order)
@@ -923,8 +930,8 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
     if (!count)
         label({x + 10, y, r - 6, y + 36},
               busy     ? L"Discovering..."
-              : search ? L"No matching types"
-                       : L"No files",
+              : search ? tr(L"No matching types", L"Нет совпадений", L"Sin resultados")
+                       : tr(L"No files", L"Нет файлов", L"Sin archivos"),
               muted);
     for (int k = 0; k < visible && k + offset < count; k++)
     {
@@ -935,7 +942,7 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
                         types[id].first + L"    /    " + sizeText(bytes) + L"    /    " + percent(bytes, sum));
         bool on = id == active;
         if (over || on)
-            box(row, on ? RGB(22, 77, 72) : hot);
+            box(row, on ? selectedPanel : hot);
         label({x + 10, a, r - 103, a + 29}, types[id].first, on ? accent : ink, 1);
         label({r - 104, a, r - 10, a + 29}, sizeText(bytes), on ? accent : muted, 0, DT_RIGHT);
         box({x + 10, a + 30, r - 10, a + 33}, bg);
@@ -1003,18 +1010,31 @@ void layoutMenu(POINT pt)
     auto option = [&](int n, const wchar_t *s, bool checked) {
         AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : 0), n, s);
     };
-    option(1, L"Horizontal   |   Side by side", !layout.stacked);
-    option(2, L"Vertical   |   Stacked", layout.stacked);
+    option(1, tr(L"Horizontal   |   Side by side", L"Рядом", L"Lado a lado"), !layout.stacked);
+    option(2, tr(L"Vertical   |   Stacked", L"Друг над другом", L"Apilados"), layout.stacked);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    option(3, L"Automatic tiles", layout.tiles == 0);
-    option(4, L"Horizontal strips", layout.tiles == 1);
-    option(5, L"Vertical strips", layout.tiles == 2);
+    option(3, tr(L"Automatic tiles", L"Авторазбиение", L"Mosaico automático"), layout.tiles == 0);
+    option(4, tr(L"Horizontal strips", L"Горизонтальные полосы", L"Franjas horizontales"), layout.tiles == 1);
+    option(5, tr(L"Vertical strips", L"Вертикальные полосы", L"Franjas verticales"), layout.tiles == 2);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 6, L"Reset layout");
+    AppendMenuW(menu, MF_STRING, 6, tr(L"Reset layout", L"Сбросить вид", L"Restablecer vista"));
+    addPreferences(menu);
     int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win, nullptr);
     DestroyMenu(menu);
     if (!cmd)
         return;
+    if (cmd >= 10)
+    {
+        if (cmd >= 20)
+            language = cmd - 20;
+        else
+            appearance = cmd - 10;
+        preferences(true);
+        applyAppearance();
+        resetInteraction();
+        redraw();
+        return;
+    }
     if (cmd <= 2)
         layout.stacked = cmd - 1;
     else if (cmd <= 5)
@@ -1063,17 +1083,18 @@ HMENU itemCommands(bool dir, int id)
 {
     HMENU m = CreatePopupMenu();
     if (dir)
-        AppendMenuW(m, MF_STRING, 1, L"Explore in disk map");
-    AppendMenuW(m, MF_STRING, 2, L"Show in Explorer");
-    AppendMenuW(m, MF_STRING, 3, L"Copy full path");
-    AppendMenuW(m, MF_STRING, 4, L"Copy name");
-    AppendMenuW(m, MF_STRING, 5, L"Copy size in bytes");
+        AppendMenuW(m, MF_STRING, 1, tr(L"Explore in disk map", L"Открыть на карте", L"Explorar en el mapa"));
+    AppendMenuW(m, MF_STRING, 2, tr(L"Show in Explorer", L"Показать в Проводнике", L"Mostrar en el Explorador"));
+    AppendMenuW(m, MF_STRING, 3, tr(L"Copy full path", L"Копировать полный путь", L"Copiar ruta completa"));
+    AppendMenuW(m, MF_STRING, 4, tr(L"Copy name", L"Копировать имя", L"Copiar nombre"));
+    AppendMenuW(m, MF_STRING, 5, tr(L"Copy size in bytes", L"Копировать размер в байтах", L"Copiar tamaño en bytes"));
     AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(m, MF_STRING, 6, L"Details");
+    AppendMenuW(m, MF_STRING, 6, tr(L"Details", L"Сведения", L"Detalles"));
     if (id)
-        AppendMenuW(m, MF_STRING, 7, L"Show parent in disk map");
+        AppendMenuW(m, MF_STRING, 7,
+                    tr(L"Show parent in disk map", L"Показать родительскую папку", L"Mostrar carpeta superior"));
     if (current && page == 0)
-        AppendMenuW(m, MF_STRING, 8, L"Return to scan root");
+        AppendMenuW(m, MF_STRING, 8, tr(L"Return to scan root", L"В корень сканирования", L"Volver al inicio"));
     return m;
 }
 
@@ -1159,11 +1180,12 @@ void treemap(const V &ids, int l, int r, U sum, RECT b, const vector<Item> *prev
         }
         if (b.right - b.left > 54 && b.bottom - b.top > 27)
         {
-            label({b.left + 9, b.top + 3, b.right - 6, b.top + 26}, n.name, active && !portion ? muted : ink, 1);
+            label({b.left + 9, b.top + 3, b.right - 6, b.top + 26}, n.name,
+                  active && !portion ? RGB(185, 198, 213) : tileText, 1);
             if (b.bottom - b.top > 52)
                 label({b.left + 9, b.top + 24, b.right - 4, b.top + 47},
                       active ? percent(portion, n.bytes) + L"  " + sizeText(portion) : sizeText(n.bytes),
-                      active && !portion ? muted : ink);
+                      active && !portion ? RGB(185, 198, 213) : tileText);
         }
         return;
     }
@@ -1212,7 +1234,7 @@ void drawLive(int w, int h)
     U elapsed = GetTickCount64() - began;
     label({156, 15, w - 184, 57},
           stopScan    ? L"Stopping..."
-          : p.sorting ? L"Finishing results"
+          : p.sorting ? tr(L"Finishing results", L"Подготовка итогов", L"Finalizando")
                       : L"Scanning   /   " + p.root,
           mint, 1);
     int col = (w - 48) / 4;
@@ -1222,10 +1244,11 @@ void drawLive(int w, int h)
         label({x + 14, 84, x + col - 16, 110}, caption, muted, 1);
         label({x + 14, 108, x + col - 14, 153}, value, ink, 2);
     };
-    stat(0, L"Files found", digits(p.count));
-    stat(1, L"Size found", sizeText(p.bytes));
-    stat(2, L"Files / second", digits(U(p.count) * 1000 / max<U>(1, elapsed)));
-    stat(3, L"Elapsed", durationText(elapsed));
+    stat(0, tr(L"Files found", L"Найдено файлов", L"Archivos"), digits(p.count));
+    stat(1, tr(L"Size found", L"Объём", L"Tamaño"), sizeText(p.bytes));
+    stat(2, tr(L"Files / second", L"Файлов в секунду", L"Archivos por segundo"),
+         digits(U(p.count) * 1000 / max<U>(1, elapsed)));
+    stat(3, tr(L"Elapsed", L"Прошло", L"Tiempo"), durationText(elapsed));
     int len = w - 48;
     box({24, 174, w - 24, 180}, hot);
     int offset = int((elapsed % 2400) * 2 * (len - len / 4) / 2400);
@@ -1235,7 +1258,7 @@ void drawLive(int w, int h)
     else
         box({left, 174, left + len / 4, 180}, mint);
     int split = w * 40 / 100;
-    label({24, 188, split, 224}, L"Folders by size so far", ink, 1);
+    label({24, 188, split, 224}, tr(L"Folders by size so far", L"Папки по размеру", L"Carpetas por tamaño"), ink, 1);
     label({split + 18, 188, w - 24, 224},
           digits(p.done) + L" checked   /   " + digits(p.found - p.done) + L" pending   /   " + digits(p.skips) +
               L" skipped",
@@ -1264,7 +1287,7 @@ void drawLive(int w, int h)
     RECT r = mapArea;
     box(r, panel);
     if (!p.bytes)
-        label(r, L"Discovering folders...", muted, 1, DT_CENTER);
+        label(r, tr(L"Discovering folders...", L"Поиск папок...", L"Buscando carpetas..."), muted, 1, DT_CENTER);
     else
         treemap(p.ids, 0, int(p.ids.size()), p.bytes, r, &p.groups);
     for (int i = 0; i < int(p.groups.size()) && 228 + 40 * (i + 1) <= listArea.bottom; ++i)
@@ -1276,7 +1299,10 @@ void drawLive(int w, int h)
         label({38, y, split - 110, y + 37}, g.name);
         label({split - 108, y, split - 9, y + 37}, sizeText(g.bytes), mint, 0, DT_RIGHT);
     }
-    label({24, h - 46, w - 24, h - 6}, p.sorting ? L"Sorting files and calculating folder totals..." : p.location,
+    label({24, h - 46, w - 24, h - 6},
+          p.sorting ? tr(L"Sorting files and calculating folder totals...", L"Сортировка и подсчёт размеров...",
+                         L"Ordenando y calculando tamaños...")
+                    : p.location,
           muted, 0, DT_LEFT | DT_PATH_ELLIPSIS);
 }
 
@@ -1305,13 +1331,13 @@ void paint(int w, int h)
     label({24, 14, 260, 56}, L"Storage", ink, 2);
     int x = w - 168;
     if (busy)
-        button(x, 21, 144, L"Cancel scan", Cancel);
+        button(x, 21, 144, tr(L"Cancel scan", L"Отменить", L"Cancelar"), Cancel);
     else
     {
-        button(x, 21, 144, L"Scan folder…", Browse, 0, true);
+        button(x, 21, 144, tr(L"Scan folder…", L"Выбор папки…", L"Elegir carpeta…"), Browse, 0, true);
         if (!d.nodes.empty())
-            button(x -= 108, 21, 100, L"Rescan", Rescan);
-        button(149, 21, 105, L"Layout  \u25be", LayoutMenu);
+            button(x -= 108, 21, 100, tr(L"Rescan", L"Обновить", L"Repetir"), Rescan);
+        button(149, 21, 105, tr(L"Layout  \u25be", L"Вид  \u25be", L"Vista  \u25be"), LayoutMenu);
         DWORD drives = GetLogicalDrives();
         for (int i = 0; i < 26 && x > 322; i++)
             if (drives & (1 << i))
@@ -1326,13 +1352,20 @@ void paint(int w, int h)
         drawLive(w, h);
         return;
     }
-    S tabs[] = {L"Disk map", L"Largest files", L"", L"Applications", L"Cleanup review"};
+    S tabs[] = {
+        tr(L"Disk map", L"Карта диска", L"Mapa de disco"), tr(L"Largest files", L"Крупные файлы", L"Más grandes"), L"",
+        tr(L"Applications", L"Приложения", L"Aplicaciones"), tr(L"Cleanup review", L"Очистка", L"Revisar archivos")};
     int tabX = 24;
     for (int i : {0, 1, 3, 4})
     {
         button(tabX, 76, 137, tabs[i], Tab, i, page == i);
         tabX += 145;
     }
+    if (!busy && page == 0 && !d.nodes.empty())
+        button(w - 170, 76, 146,
+               reportThread.joinable() ? tr(L"Cancel export", L"Отмена", L"Cancelar")
+                                       : tr(L"Export...", L"Экспорт...", L"Exportar..."),
+               Export);
     S footer =
         busy ? (stopScan   ? L"Stopping…"
                 : appsBusy ? L"Reading installed applications…"
@@ -1354,37 +1387,48 @@ void paint(int w, int h)
         label({24, 119, w - 336, 170},
               filter.empty() ? L"Type to filter " + to_wstring(n) + L" desktop apps" : L"Search   /   " + filter, ink,
               1);
-        button(w - 328, 127, 76, L"Clear", Clear);
-        button(w - 244, 127, 86, L"Refresh", Rescan);
-        button(w - 150, 127, 126, L"All apps ↗", Settings);
-        footer = busy ? footer : L"Sizes are publisher estimates. Select an app for options. Esc clears search.";
+        button(w - 328, 127, 76, tr(L"Clear", L"Сброс", L"Borrar"), Clear);
+        button(w - 244, 127, 86, tr(L"Refresh", L"Обновить", L"Actualizar"), Rescan);
+        button(w - 150, 127, 126, tr(L"All apps ↗", L"Все ↗", L"Todas ↗"), Settings);
+        footer = busy ? footer
+                      : tr(L"Sizes are publisher estimates. Select an app for options. Esc clears search.",
+                           L"Размеры указаны издателями. Выберите приложение. Esc сбрасывает поиск.",
+                           L"Tamaños estimados por el editor. Selecciona una aplicación. Esc borra la búsqueda.");
         if (chosen >= 0 && chosen < int(d.apps.size()))
         {
             auto &a = d.apps[chosen];
             label({24, h - 86, w - 355, h - 46}, a.name + L"    " + a.path, mint, 1);
             if (!a.path.empty())
-                button(w - 345, h - 84, 138, L"Scan location", Analyze);
-            button(w - 199, h - 84, 175, L"Uninstall via Settings", Remove, 0, true);
+                button(w - 345, h - 84, 138, tr(L"Scan location", L"Папка", L"Analizar carpeta"), Analyze);
+            button(w - 199, h - 84, 175, tr(L"Uninstall via Settings", L"Открыть параметры", L"Abrir Configuración"),
+                   Remove, 0, true);
         }
     }
     else if (d.nodes.empty())
     {
-        label({30, 175, w - 30, h / 2}, busy ? L"Analyzing storage…" : L"Where is your space going?", ink, 2,
-              DT_CENTER);
+        label({30, 175, w - 30, h / 2},
+              busy ? L"Analyzing storage…"
+                   : tr(L"Where is your space going?", L"Чем занято место на диске?", L"¿Qué ocupa espacio?"),
+              ink, 2, DT_CENTER);
         label({30, h / 2 - 40, w - 30, h / 2 + 22},
-              L"Choose a drive above or scan a single folder. You can also drop a folder here.", muted, 0, DT_CENTER);
+              tr(L"Choose a drive above or scan a single folder. You can also drop a folder here.",
+                 L"Выберите диск или перетащите сюда папку.", L"Elige un disco o arrastra una carpeta aquí."),
+              muted, 0, DT_CENTER);
     }
     else
     {
         auto &root = d.nodes[page == 0 ? current : 0];
         if (page == 0 && current)
-            button(24, 127, 66, L"↑ Up", Up);
+            button(24, 127, 66, tr(L"↑ Up", L"↑ Вверх", L"↑ Subir"), Up);
         label({page == 0 && current ? 102 : 24, 120, w - (page == 0 ? 266 : 225), 170},
-              page == 4 ? L"Review only   /   Logs, backups, dumps and temporary files"
+              page == 4 ? tr(L"Review only   /   Logs, backups, dumps and temporary files",
+                             L"Обзор журналов, копий, дампов и временных файлов",
+                             L"Revisión de registros, copias, volcados y archivos temporales")
                         : path(d, page == 0 ? current : 0),
               ink, 1);
         if (page == 4)
-            button(w - 210, 127, 186, L"Windows cleanup ↗", Settings);
+            button(w - 210, 127, 186, tr(L"Windows cleanup ↗", L"Очистка Windows ↗", L"Limpieza de Windows ↗"),
+                   Settings);
         else
             label({w - 220, 120, w - 24, 170}, sizeText(root.bytes), mint, 2, DT_RIGHT);
         if (page == 0)
@@ -1393,7 +1437,7 @@ void paint(int w, int h)
             RECT r = mapArea;
             box(r, panel);
             if (!root.bytes)
-                label(r, L"No measurable data", muted, 1, DT_CENTER);
+                label(r, tr(L"No measurable data", L"Нет данных", L"Sin datos"), muted, 1, DT_CENTER);
             else
                 treemap(root.kids, 0, (int)root.kids.size(), root.bytes, r);
         }
@@ -1401,7 +1445,8 @@ void paint(int w, int h)
     if (page == 3 || !d.nodes.empty())
     {
         if (!n)
-            label({24, 180, right, page == 0 ? listArea.bottom : h - 120}, L"No items to display", muted, 1, DT_CENTER);
+            label({24, 180, right, page == 0 ? listArea.bottom : h - 120},
+                  tr(L"No items to display", L"Список пуст", L"Sin elementos"), muted, 1, DT_CENTER);
         for (int k = 0; k < rows && k + scroll < n; k++)
         {
             int i = k + scroll, y = 180 + k * 42, id = -1, action = Enter;
@@ -1450,8 +1495,9 @@ void paint(int w, int h)
                 label(opts, L"\u22ef", muted, 1, DT_CENTER);
             }
             label({36, y, right - 114 - pad, y + 38}, t);
-            label({right - 110 - pad, y, right - 10 - pad, y + 38}, page == 3 && !size ? L"Unknown" : sizeText(size),
-                  mint, 0, DT_RIGHT);
+            label({right - 110 - pad, y, right - 10 - pad, y + 38},
+                  page == 3 && !size ? tr(L"Unknown", L"Нет данных", L"Desconocido") : sizeText(size), mint, 0,
+                  DT_RIGHT);
         }
         if (n > rows)
         {
@@ -1497,6 +1543,12 @@ void run(int act, int id)
         break;
     case Drive:
         start(S(1, wchar_t('A' + id)) + L":\\");
+        break;
+    case Export:
+        if (reportThread.joinable())
+            cancelReport = true;
+        else
+            exportReport();
         break;
     case Browse:
         choose();
@@ -1601,6 +1653,12 @@ void renderClient(int w, int h)
 // WM_APP + 1, with WM_TIMER as a fallback if the notification cannot be posted.
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 {
+    if (win && ((styleChanged && msg == styleChanged) || msg == WM_SETTINGCHANGE) && !testingUI)
+    {
+        applyAppearance();
+        redraw();
+        return 0;
+    }
     switch (msg)
     {
     case WM_DPICHANGED: {
@@ -1617,6 +1675,21 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         ((MINMAXINFO *)l)->ptMinTrackSize = {820, 520};
         return 0;
     case WM_TIMER:
+        if (w == 2)
+        {
+            if (reportReady && reportThread.joinable())
+            {
+                reportThread.join();
+                KillTimer(hwnd, 2);
+                status = reportOK       ? tr(L"Report saved.", L"Отчёт сохранён.", L"Informe guardado.")
+                         : cancelReport ? L"Export cancelled."
+                                        : L"Export failed. Check folder permissions and disk space.";
+                if (!reportOK && !cancelReport)
+                    MessageBoxW(hwnd, status.c_str(), L"Storage", MB_OK);
+                redraw();
+            }
+            return 0;
+        }
         if (!resultReady.load(memory_order_acquire))
         {
             redraw();
@@ -1815,6 +1888,16 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         redraw();
         return 0;
     case WM_KEYDOWN:
+        if (w == VK_ESCAPE && reportThread.joinable())
+        {
+            cancelReport = true;
+            return 0;
+        }
+        if (w == 'E' && (GetKeyState(VK_CONTROL) & 0x8000))
+        {
+            exportReport();
+            return 0;
+        }
         if (!busy && w == VK_TAB && !hits.empty())
         {
             int count = int(hits.size()), delta = GetKeyState(VK_SHIFT) & 0x8000 ? -1 : 1;
@@ -1994,6 +2077,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_CLOSE:
+        cancelReport = true;
         stopScan = true;
         DestroyWindow(hwnd);
         return 0;
@@ -2016,6 +2100,29 @@ extern "C" int storage_main()
     auto args = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!args)
         return 1;
+    if (argc == 3 && S(args[1]) == L"--report-test")
+    {
+        S dir = args[2];
+        Data d;
+        scan(d, dir);
+        if (d.rootError || d.nodes.empty() || sizeText((1ull << 30) - 1) != L"1.00 GiB" ||
+            sizeText(1023) != L"1023 B" || sizeText(1048500) != L"1023.93 KiB")
+            return 61;
+        if (!writeReport(d, 0, join(dir, L"out.csv"), false) || !writeReport(d, 0, join(dir, L"out.json"), true))
+            return 62;
+        for (int i : d.nodes[0].kids)
+            if (d.nodes[i].dir && d.nodes[i].name == L"nested")
+            {
+                if (!writeReport(d, i, join(dir, L"nested.json"), true))
+                    return 63;
+            }
+        cancelReport = true;
+        if (writeReport(d, 0, join(dir, L"out.json"), true))
+            return 64;
+        if (field(L"=1+2", false) != "\"'=1+2\"" || field(L"a\"b", true) != "\"a\\\"b\"")
+            return 65;
+        return 0;
+    }
     // Check scan totals against the 15-byte tree created by test.ps1.
     if (argc >= 3 && S(args[1]) == L"--test")
     {
@@ -2042,14 +2149,18 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.5 RC2  •  Bellum Labs", WS_OVERLAPPEDWINDOW,
-                        CW_USEDEFAULT, CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.6  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+                        CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
         return 3;
     screenDpi = paintDpi = automated ? 96 : int(GetDpiForWindow(win));
-    BOOL dark = TRUE;
-    DwmSetWindowAttribute(win, 20, &dark, sizeof(dark));
+    styleChanged = RegisterWindowMessageW(L"WinRustStyleChanged");
+    if (!automated)
+    {
+        preferences(false);
+        applyAppearance();
+    }
     DragAcceptFiles(win, TRUE);
     // Exercise scaled input and both pane layouts using offscreen frames on hosted runners.
     if (argc == 2 && S(args[1]) == L"--display-test")
@@ -2071,8 +2182,10 @@ extern "C" int storage_main()
                 ReleaseDC(win, screen);
                 if (!dc || !bitmap)
                 {
-                    if (dc) DeleteDC(dc);
-                    if (bitmap) DeleteObject(bitmap);
+                    if (dc)
+                        DeleteDC(dc);
+                    if (bitmap)
+                        DeleteObject(bitmap);
                     return false;
                 }
                 auto old = SelectObject(dc, bitmap);
@@ -2085,7 +2198,8 @@ extern "C" int storage_main()
             for (int mode = 0; mode < 2; mode++)
             {
                 layout.stacked = mode;
-                if (!drawFrame()) return 57;
+                if (!drawFrame())
+                    return 57;
                 if (screenDpi != dpi || paintDpi != dpi || IsRectEmpty(&mapArea))
                     return 51;
                 RECT collision;
@@ -2095,7 +2209,8 @@ extern "C" int storage_main()
                 SendMessageW(win, WM_LBUTTONUP, 0, pt);
                 if (current != 1)
                     return 53;
-                if (!drawFrame()) return 57;
+                if (!drawFrame())
+                    return 57;
                 SendMessageW(win, WM_RBUTTONUP, 0, pt);
                 if (current)
                     return 54;
@@ -2397,6 +2512,27 @@ extern "C" int storage_main()
     }
 
     // Render all four pages using synthetic data without scanning a real drive.
+    if (argc == 2 && S(args[1]) == L"--appearance-test")
+    {
+        testingUI = true;
+        for (int a : {0, 1, 2})
+            for (int b : {0, 1, 2, 3})
+            {
+                appearance = a;
+                language = b;
+                applyAppearance();
+                if (b && localeId != b)
+                    return 66;
+                if (abs(lightness(ink) - lightness(bg)) < 80)
+                    return 67;
+                for (int tab : {0, 1, 3, 4})
+                {
+                    page = tab;
+                    SendMessageW(win, WM_PAINT, 0, 0);
+                }
+            }
+        return 0;
+    }
     if (argc == 2 && S(args[1]) == L"--smoke")
     {
         Data d;
@@ -2434,6 +2570,9 @@ extern "C" int storage_main()
     for (auto font : fonts)
         if (font)
             DeleteObject(font);
+    cancelReport = true;
+    if (reportThread.joinable())
+        reportThread.join();
     CoUninitialize();
     return 0;
 }

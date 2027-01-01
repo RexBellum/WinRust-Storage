@@ -3,9 +3,14 @@
 fn main() {
     println!("cargo:rerun-if-changed=storage.cpp");
 
+    println!("cargo:rerun-if-changed=appearance.h");
+    println!("cargo:rerun-if-changed=reports.h");
     // Rust supplies main here. CARGO_PLUGIN omits only the standalone wWinMain
     // while retaining storage_main, the shared entry point called from main.rs.
-    cc::Build::new()
+    println!("cargo:rustc-check-cfg=cfg(winrust_host)");
+    let mut native = cc::Build::new();
+    // WINRUST_HOST_CONFIG
+    native
         .cpp(true)
         .file("storage.cpp")
         .define("CARGO_PLUGIN", None)

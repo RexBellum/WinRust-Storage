@@ -10,9 +10,10 @@ try{
  cargo build --release --locked -p winrust-storage
  if($LASTEXITCODE){throw 'Cargo build failed'}
  $exe=Join-Path $root 'target\release\winrust-storage.exe'
- foreach($test in '--smoke','--navigation-test','--display-test'){
+ foreach($test in '--smoke','--navigation-test','--display-test','--appearance-test'){
  $p=Start-Process -FilePath $exe -ArgumentList $test -PassThru -Wait -WindowStyle Hidden
  if($p.ExitCode -ne 0){throw "$test failed with $($p.ExitCode)"}
  }
  Write-Output 'Wrapper checks passed. No components installed or removed.'
 }finally{Pop-Location}
+

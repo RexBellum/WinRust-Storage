@@ -14,7 +14,13 @@ if($LASTEXITCODE){throw 'Patch check failed.'}
 git -C $root apply "$PSScriptRoot\winrust.patch"
 if($LASTEXITCODE){throw 'Patch failed.'}
 New-Item -ItemType Directory -Path $dst | Out-Null
-foreach($file in 'Cargo.toml','main.rs','build.rs','storage.cpp','LICENSE','LICENSE-MIT','LICENSE-APACHE','WinRust-MIT.txt'){
+foreach($file in 'Cargo.toml','main.rs','build.rs','storage.cpp','appearance.h','reports.h','LICENSE','LICENSE-MIT','LICENSE-APACHE','WinRust-MIT.txt'){
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dst
 }
+# The optional upstream dependency is only available in a WinRust workspace.
+Add-Content -LiteralPath "$dst\Cargo.toml" -Encoding utf8 -Value '
+[dependencies]
+winrust-common = { path = "../../common" }'
+$build = [IO.File]::ReadAllText("$dst\build.rs")
+[IO.File]::WriteAllText("$dst\build.rs", $build.Replace('// WINRUST_HOST_CONFIG','println!("cargo:rustc-cfg=winrust_host"); native.define("WINRUST_HOST", None);'))
 Write-Output 'Source integrated. No installation performed.'

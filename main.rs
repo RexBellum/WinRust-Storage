@@ -12,3 +12,16 @@ fn main() {
     let status = unsafe { storage_main() };
     std::process::exit(status);
 }
+
+// The installer checkout enables this bridge. Standalone Cargo builds need no upstream files.
+#[cfg(winrust_host)]
+#[unsafe(no_mangle)]
+pub extern "C" fn storage_palette(out: *mut u32) -> u32 {
+    use winrust_common::{lang, style, Lang};
+    style::reload();
+    let p = style::pal();
+    let colors = [p.bg, p.line, p.hover, p.active, p.accent, p.text, p.dim];
+    // SAFETY: the only caller supplies a seven-element COLORREF array.
+    unsafe { std::ptr::copy_nonoverlapping(colors.as_ptr(), out, colors.len()); }
+    match lang() { Lang::Ru => 2, Lang::Es => 3, _ => 1 }
+}

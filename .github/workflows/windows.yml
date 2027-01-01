@@ -31,3 +31,15 @@ jobs:
           .\test.ps1
           .\regression.ps1
           .\package.ps1
+      - name: Build standalone Cargo entry and test WinRust integration
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          if ($LASTEXITCODE) { exit 1 }
+          $env:RUSTUP_TOOLCHAIN = 'stable'
+          cargo build --release
+          if ($LASTEXITCODE) { exit 1 }
+          git clone --depth 1 --branch v0.9.1 https://github.com/HuhDept/WinRust.git "$env:RUNNER_TEMP\winrust-091"
+          if ($LASTEXITCODE) { exit 1 }
+          .\integrate.ps1 -Checkout "$env:RUNNER_TEMP\winrust-091"
+          .\verify-plugin.ps1 -Checkout "$env:RUNNER_TEMP\winrust-091"
