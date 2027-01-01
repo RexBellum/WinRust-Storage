@@ -1976,6 +1976,10 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             layoutMenu(p);
         return 0;
     }
+    case WM_MOUSELEAVE:
+        hover = -1;
+        redraw();
+        return 0;
     case WM_MOUSEMOVE: {
         if (dragSplit)
         {
@@ -1985,6 +1989,11 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         int i = at(mousePoint(l));
         if (i != hover)
         {
+            if (hover < 0)
+            {
+                TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
+                TrackMouseEvent(&track);
+            }
             hover = i;
             redraw();
         }
@@ -2353,6 +2362,22 @@ extern "C" int storage_main()
         scan(d, args[2], true);
         if (d.nodes.empty() || d.rootError)
             return 74;
+        int id = d.largest.front();
+        FileVersion stamp;
+        {
+            auto held = openCopy(d, id, stamp);
+            if (!held)
+                return 88;
+        }
+        if (!unchanged(d, id, stamp))
+            return 89;
+        ++stamp.written;
+        if (unchanged(d, id, stamp))
+            return 90;
+        --stamp.written;
+        stamp.identity[0] ^= 1;
+        if (unchanged(d, id, stamp))
+            return 91;
         auto result = compareFiles(d);
         if (result.count != 2 || result.ids.size() != 5 || result.extra != 300008 || result.unreadable)
             return 75;

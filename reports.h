@@ -113,8 +113,11 @@ bool writeReport(const Data &d, int root, const S &dest, bool json, const Copies
         }
         if (json)
             buffer += "\n]}\n";
-        flush();
-        ok = FlushFileBuffers(f) != 0;
+        if (!cancelReport)
+        {
+            flush();
+            ok = FlushFileBuffers(f) != 0;
+        }
     }
     catch (...)
     {
@@ -131,6 +134,8 @@ void exportReport()
 {
     if (busy || reportThread.joinable() || dataSet->nodes.empty() || (page != 0 && !(page == 2 && copies.checked)))
         return;
+    const auto *source = dataSet.get();
+    const int folder = current;
     IFileSaveDialog *dlg = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
         return;
@@ -142,7 +147,8 @@ void exportReport()
     dlg->SetTitle(duplicateReport ? tr(L"Export duplicate groups", L"Экспорт дубликатов", L"Exportar duplicados")
                                   : tr(L"Export this folder and all subfolders", L"Экспорт папки с подпапками",
                                        L"Exportar esta carpeta y sus subcarpetas"));
-    dlg->SetOptions(FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_STRICTFILETYPES);
+    dlg->SetOptions(FOS_NOCHANGEDIR | FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM |
+                    FOS_STRICTFILETYPES);
     S dest;
     IShellItem *item = nullptr;
     if (SUCCEEDED(dlg->Show(win)) && SUCCEEDED(dlg->GetResult(&item)))
@@ -156,7 +162,7 @@ void exportReport()
         item->Release();
     }
     dlg->Release();
-    if (dest.empty() || busy || !IsWindow(win) || reportThread.joinable())
+    if (dest.empty() || busy || source != dataSet.get() || !IsWindow(win) || reportThread.joinable())
         return;
     auto dot = dest.rfind(L'.');
     if (dot == S::npos)
@@ -170,7 +176,7 @@ void exportReport()
         return;
     try
     {
-        reportThread = thread([dest, json, duplicateReport, root = current, source = dataSet.get()] {
+        reportThread = thread([dest, json, duplicateReport, root = folder, source] {
             try
             {
                 reportOK = writeReport(*source, root, dest, json, duplicateReport ? &copies : nullptr);

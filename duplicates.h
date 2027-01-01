@@ -16,11 +16,18 @@ Copies copies, pendingCopies;
 bool comparing = false;
 atomic<int> candidates = 0, inspected = 0;
 using Identity = array<BYTE, 24>;
+// Identity alone survives an in-place rewrite, even when the size is unchanged.
+struct FileVersion
+{
+    Identity identity{};
+    U written = 0;
+    bool operator==(const FileVersion &) const = default;
+};
 using Reader = unique_ptr<void, decltype(&CloseHandle)>;
 
 // Avoid hydrating placeholders and do not follow final links. Deny concurrent writes
 // and deletion while comparing. Refuse files whose size changed since enumeration.
-Reader openCopy(const Data &d, int id, Identity &identity)
+Reader openCopy(const Data &d, int id, FileVersion &version)
 {
     Reader none(nullptr, CloseHandle);
     auto name = extended(path(d, id));
@@ -39,8 +46,9 @@ Reader openCopy(const Data &d, int id, Identity &identity)
         ((U(info.nFileSizeHigh) << 32) | info.nFileSizeLow) != d.nodes[id].bytes ||
         !GetFileInformationByHandleEx(raw, FileIdInfo, &key, sizeof(key)))
         return none;
-    static_assert(sizeof(key) == sizeof(identity));
-    memcpy(identity.data(), &key, sizeof(key));
+    static_assert(sizeof(key) == sizeof(version.identity));
+    memcpy(version.identity.data(), &key, sizeof(key));
+    version.written = (U(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime;
     return file;
 }
 
@@ -76,6 +84,12 @@ bool copyKey(HANDLE file, U length, vector<BYTE> &scratch, bool full, U &value)
     return readAt(0, 4096) && readAt(length - 4096, 4096);
 }
 
+bool unchanged(const Data &d, int id, const FileVersion &stamp)
+{
+    FileVersion now;
+    return openCopy(d, id, now) && stamp == now;
+}
+
 Copies compareFiles(const Data &d)
 {
     Copies result;
@@ -85,15 +99,21 @@ Copies compareFiles(const Data &d)
         if (!d.nodes[i].dir && d.nodes[i].bytes)
             ids.push_back(i);
     auto size = [&](int i) { return d.nodes[i].bytes; };
+    if (stopScan)
+        return result;
     sort(ids.begin(), ids.end(), [&](int a, int b) { return size(a) > size(b); });
-    for (size_t i = 0; i < ids.size(); i++)
+    int count = 0;
+    for (size_t i = 0; i < ids.size() && !stopScan; i++)
         if ((i && size(ids[i - 1]) == size(ids[i])) || (i + 1 < ids.size() && size(ids[i + 1]) == size(ids[i])))
-            ++candidates;
+            ++count;
+    candidates = count;
     vector<BYTE> a(128 * 1024), b(a.size());
     struct Group
     {
-        Identity key;
-        V members;
+        FileVersion key;
+        int first;
+        // Singletons require no separate member allocation.
+        vector<pair<int, FileVersion>> members;
     };
     struct Bucket
     {
@@ -117,7 +137,7 @@ Copies compareFiles(const Data &d)
         for (; i < end && !stopScan; i++)
         {
             int id = ids[i];
-            Identity key{};
+            FileVersion key{};
             auto file = openCopy(d, id, key);
             ++inspected;
             if (!file)
@@ -125,7 +145,7 @@ Copies compareFiles(const Data &d)
                 ++result.unreadable;
                 continue;
             }
-            if (!seen.insert(key).second)
+            if (seen.contains(key.identity))
             {
                 ++result.aliases;
                 continue;
@@ -137,6 +157,7 @@ Copies compareFiles(const Data &d)
                 ++result.unreadable;
                 continue;
             }
+            seen.insert(key.identity);
             auto &bucket = buckets[sample];
             // Four distinct representatives sharing both ends indicate a run of similar
             // files. Index the middle as well to avoid reopening every previous candidate.
@@ -145,8 +166,8 @@ Copies compareFiles(const Data &d)
                 bucket.index = make_unique<unordered_map<U, vector<Group>>>();
                 for (auto &group : bucket.simple)
                 {
-                    Identity original{};
-                    auto other = openCopy(d, group.members.front(), original);
+                    FileVersion original{};
+                    auto other = openCopy(d, group.first, original);
                     U fingerprint = 0;
                     if (!other || original != group.key || !copyKey(other.get(), length, b, true, fingerprint))
                     {
@@ -172,8 +193,8 @@ Copies compareFiles(const Data &d)
             bool handled = false;
             for (auto &group : groups)
             {
-                Identity original{};
-                auto other = openCopy(d, group.members.front(), original);
+                FileVersion original{};
+                auto other = openCopy(d, group.first, original);
                 if (!other || original != group.key)
                 {
                     ++result.unreadable;
@@ -203,30 +224,52 @@ Copies compareFiles(const Data &d)
                 }
                 if (!remaining)
                 {
-                    group.members.push_back(id);
+                    group.members.emplace_back(id, key);
                     handled = true;
                 }
                 if (handled || stopScan)
                     break;
             }
             if (!handled)
-                groups.push_back({key, {id}});
+                groups.push_back({key, id, {}});
         }
         auto collect = [&](const vector<Group> &groups) {
             for (auto &group : groups)
-                if (group.members.size() > 1)
-                {
-                    ++result.count;
-                    result.extra += length * (group.members.size() - 1);
-                    for (int id : group.members)
-                    {
+            {
+                if (stopScan)
+                    return;
+                if (group.members.empty())
+                    continue;
+                // Recheck every path before counting it. A replaced representative must
+                // never connect two sets compared against different contents.
+                size_t begin = result.ids.size();
+                auto keep = [&](int id, const FileVersion &stamp) {
+                    if (unchanged(d, id, stamp))
                         result.ids.push_back(id);
-                        result.groups.push_back(result.count);
-                    }
+                    else
+                        ++result.unreadable;
+                };
+                keep(group.first, group.key);
+                for (auto &member : group.members)
+                {
+                    if (stopScan)
+                        return;
+                    keep(member.first, member.second);
                 }
+                size_t valid = result.ids.size() - begin;
+                if (valid < 2)
+                {
+                    result.ids.resize(begin);
+                    continue;
+                }
+                result.extra += length * (valid - 1);
+                result.groups.resize(result.ids.size(), ++result.count);
+            }
         };
         for (auto &entry : buckets)
         {
+            if (stopScan)
+                return result;
             auto &bucket = entry.second;
             collect(bucket.simple);
             if (bucket.index)
