@@ -87,7 +87,8 @@ int lightness(C c)
 {
     return (299 * GetRValue(c) + 587 * GetGValue(c) + 114 * GetBValue(c)) / 1000;
 }
-void applyAppearance()
+// Windows contrast themes override application preferences for as long as enabled.
+void applyAppearance(bool simulateContrast = false)
 {
     C pal[7] = {};
     int langId = 1;
@@ -133,6 +134,17 @@ void applyAppearance()
     actionText = lightness(mint) > 145 ? RGB(10, 16, 24) : RGB(255, 255, 255);
     selectedPanel = hot;
     faded = RGB(42, 50, 63);
+    HIGHCONTRASTW settings{};
+    settings.cbSize = sizeof(settings);
+    highContrast = simulateContrast || (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(settings), &settings, 0) &&
+                                        (settings.dwFlags & HCF_HIGHCONTRASTON));
+    if (highContrast)
+    {
+        bg = panel = hot = selectedPanel = GetSysColor(COLOR_WINDOW);
+        ink = mint = accent = muted = GetSysColor(COLOR_WINDOWTEXT);
+        actionText = bg;
+        dark = lightness(bg) < 128;
+    }
     if (win)
     {
         BOOL flag = dark;

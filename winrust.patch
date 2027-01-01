@@ -15,7 +15,7 @@
  [[package]]
 -name = "winrust-sign"
 +name = "winrust-storage"
-+version = "0.7.0"
++version = "0.8.0"
 +dependencies = [
 + "cc",
 + "winrust-common",

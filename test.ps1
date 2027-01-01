@@ -38,3 +38,23 @@ try{
  if($p.ExitCode){throw "Duplicate UI failed $($p.ExitCode)"}
  Write-Output 'PASS: byte comparison, groups, empty files and logical copy totals'
 }finally{[IO.Directory]::Delete($tree,$true)}
+
+# A shared header and footer previously caused thousands of pairwise file opens.
+$similar=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+[void][IO.Directory]::CreateDirectory($similar)
+try{
+ $data=[byte[]]::new(262144)
+ for($i=0;$i -le 128;$i++){
+  $data[170000]=$i%128
+  [IO.File]::WriteAllBytes("$similar\$i.bin",$data)
+ }
+ $p=Start-Process "$PSScriptRoot\winrust-storage.exe" -ArgumentList ('--similar-test "'+$similar+'"') -PassThru -WindowStyle Hidden -Wait
+ if($p.ExitCode){throw "Similar-file test failed $($p.ExitCode)"}
+ $csv=@(Import-Csv "$similar\groups.csv")
+ $json=Get-Content "$similar\groups.json" -Raw|ConvertFrom-Json
+ if($json.groups -ne 1 -or $json.extra_logical_bytes -ne 262144){throw 'Wrong report totals'}
+ foreach($rows in @($csv,$json.files)){
+  if($rows.Count -ne 2 -or ($rows.relative_path|Sort-Object) -join ',' -ne '0.bin,128.bin' -or $rows[0].group -ne 1 -or $rows[1].group -ne 1){throw 'Wrong duplicate rows'}
+ }
+ Write-Output 'PASS: common headers and tails, duplicate CSV and JSON'
+}finally{[IO.Directory]::Delete($similar,$true)}

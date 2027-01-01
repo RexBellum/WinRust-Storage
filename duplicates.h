@@ -9,7 +9,7 @@ struct Copies
 {
     V ids, groups;
     int count = 0, aliases = 0, unreadable = 0;
-    U extra = 0;
+    U extra = 0, comparisons = 0, indexed = 0;
     bool checked = false;
 };
 Copies copies, pendingCopies;
@@ -44,6 +44,38 @@ Reader openCopy(const Data &d, int id, Identity &identity)
     return file;
 }
 
+// The samples and rolling checksum are filters only. Even identical filters must
+// pass byte comparison. Read at most two small blocks on the ordinary path.
+bool copyKey(HANDLE file, U length, vector<BYTE> &scratch, bool full, U &value)
+{
+    value = 0;
+    auto readAt = [&](U offset, U amount) {
+        LARGE_INTEGER pos{};
+        pos.QuadPart = LONGLONG(offset);
+        if (!SetFilePointerEx(file, pos, nullptr, FILE_BEGIN))
+            return false;
+        while (amount && !stopScan)
+        {
+            DWORD got = 0, take = DWORD(min<U>(scratch.size(), amount));
+            if (!ReadFile(file, scratch.data(), take, &got, nullptr) || got != take)
+                return false;
+            // Process one machine word at a time, including a zero-padded last word.
+            for (DWORD i = 0; i < take; i += 8)
+            {
+                U word = 0;
+                memcpy(&word, scratch.data() + i, min<DWORD>(8, take - i));
+                value = (value ^ word) * 1099511628211ull;
+                value ^= value >> 31;
+            }
+            amount -= take;
+        }
+        return !stopScan;
+    };
+    if (full || length <= 8192)
+        return readAt(0, length);
+    return readAt(0, 4096) && readAt(length - 4096, 4096);
+}
+
 Copies compareFiles(const Data &d)
 {
     Copies result;
@@ -63,6 +95,12 @@ Copies compareFiles(const Data &d)
         Identity key;
         V members;
     };
+    struct Bucket
+    {
+        vector<Group> simple;
+        // Allocate the secondary index only for repeated sample collisions.
+        unique_ptr<unordered_map<U, vector<Group>>> index;
+    };
     for (size_t i = 0; i < ids.size() && !stopScan;)
     {
         U length = size(ids[i]);
@@ -75,7 +113,7 @@ Copies compareFiles(const Data &d)
             continue;
         }
         set<Identity> seen;
-        unordered_map<U, vector<Group>> buckets;
+        unordered_map<U, Bucket> buckets;
         for (; i < end && !stopScan; i++)
         {
             int id = ids[i];
@@ -92,17 +130,45 @@ Copies compareFiles(const Data &d)
                 ++result.aliases;
                 continue;
             }
-            // A small prefix only narrows the candidates. Equality always requires all bytes.
-            DWORD want = DWORD(min<U>(length, 4096)), got = 0;
-            if (!ReadFile(file.get(), a.data(), want, &got, nullptr) || got != want)
+            U sample = 0;
+            DWORD got = 0;
+            if (!copyKey(file.get(), length, a, false, sample))
             {
                 ++result.unreadable;
                 continue;
             }
-            U prefix = 0;
-            for (DWORD j = 0; j < got; j++)
-                prefix = prefix * 131 + a[j];
-            auto &groups = buckets[prefix];
+            auto &bucket = buckets[sample];
+            // Four distinct representatives sharing both ends indicate a run of similar
+            // files. Index the middle as well to avoid reopening every previous candidate.
+            if (!bucket.index && bucket.simple.size() >= 4)
+            {
+                bucket.index = make_unique<unordered_map<U, vector<Group>>>();
+                for (auto &group : bucket.simple)
+                {
+                    Identity original{};
+                    auto other = openCopy(d, group.members.front(), original);
+                    U fingerprint = 0;
+                    if (!other || original != group.key || !copyKey(other.get(), length, b, true, fingerprint))
+                    {
+                        ++result.unreadable;
+                        continue;
+                    }
+                    (*bucket.index)[fingerprint].push_back(move(group));
+                    group.members.clear();
+                    ++result.indexed;
+                }
+            }
+            U keyValue = 0;
+            if (bucket.index)
+            {
+                if (!copyKey(file.get(), length, a, true, keyValue))
+                {
+                    ++result.unreadable;
+                    continue;
+                }
+                ++result.indexed;
+            }
+            auto &groups = bucket.index ? (*bucket.index)[keyValue] : bucket.simple;
             bool handled = false;
             for (auto &group : groups)
             {
@@ -119,6 +185,7 @@ Copies compareFiles(const Data &d)
                     handled = true;
                     break;
                 }
+                ++result.comparisons;
                 U remaining = length;
                 while (remaining && !stopScan)
                 {
@@ -145,8 +212,8 @@ Copies compareFiles(const Data &d)
             if (!handled)
                 groups.push_back({key, {id}});
         }
-        for (auto &bucket : buckets)
-            for (auto &group : bucket.second)
+        auto collect = [&](const vector<Group> &groups) {
+            for (auto &group : groups)
                 if (group.members.size() > 1)
                 {
                     ++result.count;
@@ -157,6 +224,15 @@ Copies compareFiles(const Data &d)
                         result.groups.push_back(result.count);
                     }
                 }
+        };
+        for (auto &entry : buckets)
+        {
+            auto &bucket = entry.second;
+            collect(bucket.simple);
+            if (bucket.index)
+                for (auto &pair : *bucket.index)
+                    collect(pair.second);
+        }
     }
     result.checked = !stopScan;
     return result;

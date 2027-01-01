@@ -686,6 +686,7 @@ vector<Hit> hits;
 // Discard rectangles belonging to a previous frame before a view or scan changes.
 void resetInteraction()
 {
+    focusHit = -1;
     hits.clear();
     hover = -1;
 }
@@ -736,10 +737,24 @@ bool hit(RECT r, int act, int i = 0, S hint = L"")
 }
 
 // Use a shared rectangle for both rendering and pointer input.
+bool highContrast = false;
+void outline(RECT area, C color)
+{
+    auto border = CreateSolidBrush(color);
+    FrameRect(dc, &area, border);
+    DeleteObject(border);
+}
 void button(int x, int y, int w, S t, int act, int id = 0, bool accent = false)
 {
     RECT r{x, y, x + w, y + 36};
     bool over = hit(r, act, id);
+    if (highContrast)
+    {
+        box(r, accent || over ? GetSysColor(COLOR_HIGHLIGHT) : bg);
+        outline(r, ink);
+        label(r, t, accent || over ? GetSysColor(COLOR_HIGHLIGHTTEXT) : ink, 1, DT_CENTER);
+        return;
+    }
     box(r, accent ? (over ? muted : mint) : (over ? hot : panel));
     label(r, t, accent ? actionText : ink, 1, DT_CENTER);
 }
@@ -1138,8 +1153,15 @@ HMENU itemCommands(bool dir, int id)
 
 // The native popup runs a nested message loop. Recheck the active dataset before
 // using the selected node because another scan can finish while the menu is open.
+// Hidden navigation tests capture the requested node without opening a modal menu.
+int testMenuNode = -1;
 void itemMenu(int id, POINT pt)
 {
+    if (testingUI)
+    {
+        testMenuNode = id;
+        return;
+    }
     if (busy || id < 0 || id >= int(dataSet->nodes.size()))
         return;
     auto before = dataSet.get();
@@ -1202,29 +1224,39 @@ void treemap(const V &ids, int l, int r, U sum, RECT b, const vector<Item> *prev
             active ? sizeText(portion) + L" matched of " + sizeText(n.bytes) + L"  (" + percent(portion, n.bytes) + L")"
                    : sizeText(n.bytes);
         bool over = !preview && hit(b, Enter, id, n.name + L"   /   " + detail + L"   |   Ctrl-click options");
-        box(b, active ? faded : colors[l % 7]);
+        box(b, highContrast ? bg : active ? faded : colors[l % 7]);
         if (portion && n.bytes)
         {
             RECT fill = b;
             fill.top = b.bottom - max(1L, LONG((b.bottom - b.top) * double(portion) / n.bytes));
-            box(fill, strong);
+            box(fill, highContrast ? GetSysColor(COLOR_HIGHLIGHT) : strong);
             auto edge = CreateSolidBrush(accent);
             FrameRect(dc, &b, edge);
             DeleteObject(edge);
         }
-        if (over)
+        if (highContrast || over)
+            outline(b, highContrast ? ink : RGB(255, 255, 255));
+        if (highContrast)
         {
-            FrameRect(dc, &b, (HBRUSH)GetStockObject(WHITE_BRUSH));
+            SetBkColor(dc, bg);
+            SetBkMode(dc, OPAQUE);
         }
         if (b.right - b.left > 54 && b.bottom - b.top > 27)
         {
             label({b.left + 9, b.top + 3, b.right - 6, b.top + 26}, n.name,
-                  active && !portion ? RGB(185, 198, 213) : tileText, 1);
+                  highContrast         ? ink
+                  : active && !portion ? RGB(185, 198, 213)
+                                       : tileText,
+                  1);
             if (b.bottom - b.top > 52)
                 label({b.left + 9, b.top + 24, b.right - 4, b.top + 47},
                       active ? percent(portion, n.bytes) + L"  " + sizeText(portion) : sizeText(n.bytes),
-                      active && !portion ? RGB(185, 198, 213) : tileText);
+                      highContrast         ? ink
+                      : active && !portion ? RGB(185, 198, 213)
+                                           : tileText);
         }
+        if (highContrast)
+            SetBkMode(dc, TRANSPARENT);
         return;
     }
     U s = 0;
@@ -1417,7 +1449,7 @@ void paint(int w, int h)
         button(tabX, 76, step - 5, tabs[i], Tab, i, page == i);
         tabX += step;
     }
-    if (!busy && page == 0 && !d.nodes.empty())
+    if (!busy && (page == 0 || (page == 2 && copies.checked)) && !d.nodes.empty())
         button(w - 170, 76, 146,
                reportThread.joinable() ? tr(L"Cancel export", L"Отмена", L"Cancelar")
                                        : tr(L"Export...", L"Экспорт...", L"Exportar..."),
@@ -1480,8 +1512,8 @@ void paint(int w, int h)
         label({24, 120, w - 230, 170}, summary, ink, 1);
         button(w - 217, 127, 193, tr(L"Check duplicates", L"Найти дубликаты", L"Buscar duplicados"), CompareCopies, 0,
                true);
-        if (copies.checked)
-            footer = digits(copies.aliases) +
+        if (copies.checked && !reportThread.joinable())
+            footer = status + L"    /    " + digits(copies.aliases) +
                      tr(L" hard links ignored   /   ", L" ссылок   /   ", L" enlaces omitidos   /   ") +
                      digits(copies.unreadable) + tr(L" skipped reads", L" пропусков", L" lecturas omitidas");
     }
@@ -1587,6 +1619,9 @@ void paint(int w, int h)
     if (!busy && page == 0 && !d.nodes.empty())
         footer += tr(L"    /    Right-click map to go back", L"    /    Назад правой кнопкой",
                      L"    /    Clic derecho para volver");
+    if (reportThread.joinable())
+        footer =
+            tr(L"Writing report…  Esc to cancel", L"Запись отчёта…  Esc для отмены", L"Guardando…  Esc para cancelar");
     if (!busy && hover >= 0 && hover < (int)hits.size() && !hits[hover].hint.empty())
         footer = hits[hover].hint;
     label({24, h - 44, w - 200, h - 6}, footer, muted);
@@ -1725,7 +1760,9 @@ void renderClient(int w, int h)
     {
         auto area = hits[focusHit].r;
         InflateRect(&area, -1, -1);
-        FrameRect(dc, &area, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        outline(area, ink);
+        InflateRect(&area, -1, -1);
+        outline(area, bg);
     }
     RestoreDC(dc, state);
 }
@@ -2020,6 +2057,19 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(px((r.left + r.right) / 2), px((r.top + r.bottom) / 2)));
             return 0;
         }
+        // Resolve keyboard commands before clearing focus. Mouse hover may be on another row.
+        if (!busy && (w == VK_APPS || (w == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000))) && focusHit >= 0 &&
+            focusHit < int(hits.size()))
+        {
+            auto target = hits[focusHit];
+            if (target.action == Enter || target.action == Options)
+            {
+                POINT pt = pixels({target.r.left + 8, target.r.bottom});
+                ClientToScreen(hwnd, &pt);
+                itemMenu(target.id, pt);
+            }
+            return 0;
+        }
         if (w != VK_SHIFT && w != VK_CONTROL)
             focusHit = -1;
         if (!busy && w == 'O' && (GetKeyState(VK_CONTROL) & 0x8000))
@@ -2238,6 +2288,22 @@ extern "C" int storage_main()
             return 73;
         return 0;
     }
+    if (argc == 3 && S(args[1]) == L"--similar-test")
+    {
+        Data d;
+        scan(d, args[2]);
+        if (d.nodes.empty() || d.rootError)
+            return 81;
+        auto result = compareFiles(d);
+        // Same size and identical edges force promotion to the secondary index.
+        if (result.count != 1 || result.ids.size() != 2 || result.extra != 262144 || result.unreadable ||
+            result.indexed < 120 || result.comparisons > 12)
+            return 82;
+        if (!writeReport(d, 0, join(args[2], L"groups.csv"), false, &result) ||
+            !writeReport(d, 0, join(args[2], L"groups.json"), true, &result))
+            return 83;
+        return 0;
+    }
     if (argc == 3 && S(args[1]) == L"--matches-test")
     {
         Data d;
@@ -2282,7 +2348,7 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.7  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.8  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                         CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
@@ -2659,6 +2725,20 @@ extern "C" int storage_main()
         SendMessageW(win, WM_PAINT, 0, 0);
         if (busy || comparing || countRows() != 5 || !copies.checked)
             return 79;
+        if (none_of(hits.begin(), hits.end(), [](const Hit &h) { return h.action == Export; }))
+            return 84;
+        for (int i = 0; i < int(hits.size()); ++i)
+            if (hits[i].action == Enter)
+            {
+                focusHit = i;
+                break;
+            }
+        if (focusHit < 0 || focusHit >= int(hits.size()))
+            return 86;
+        int expectedNode = hits[focusHit].id;
+        SendMessageW(win, WM_KEYDOWN, VK_APPS, 0);
+        if (testMenuNode != expectedNode)
+            return 87;
         run(CompareCopies, 0);
         stopScan = true;
         while (!resultReady)
@@ -2671,6 +2751,10 @@ extern "C" int storage_main()
     if (argc == 2 && S(args[1]) == L"--appearance-test")
     {
         testingUI = true;
+        applyAppearance(true);
+        if (!highContrast || ink != GetSysColor(COLOR_WINDOWTEXT) || bg != GetSysColor(COLOR_WINDOW))
+            return 85;
+        SendMessageW(win, WM_PAINT, 0, 0);
         for (int a : {0, 1, 2})
             for (int b : {0, 1, 2, 3})
             {

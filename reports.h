@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 #pragma once
-// Reports cover every file under the visible folder, independent of the active highlight.
+// Disk reports cover the current folder. Duplicate reports use the completed
+// comparison in display order, with paths relative to the original scan root.
 // The background writer borrows the completed Data object. start() blocks replacement
 // until the UI has joined this worker, including when the user closes the window.
 string utf8(const S &s)
@@ -44,7 +45,7 @@ string field(const S &s, bool json)
 atomic<bool> cancelReport = false, reportReady = false;
 
 bool reportOK = false;
-bool writeReport(const Data &d, int root, const S &dest, bool json)
+bool writeReport(const Data &d, int root, const S &dest, bool json, const Copies *matches = nullptr)
 {
     // A sibling temporary file keeps an existing report intact on disk-full or cancellation.
     GUID g{};
@@ -60,6 +61,16 @@ bool writeReport(const Data &d, int root, const S &dest, bool json)
     {
         string buffer = json ? "{\"scope\":\"relative paths\",\"scan_skipped\":" + to_string(d.skipped) + ",\"files\":["
                              : "\xEF\xBB\xBFrelative_path,extension,logical_bytes\r\n";
+        if (matches)
+        {
+            buffer = json ? "{\"scope\":\"duplicate groups\",\"groups\":" + to_string(matches->count) +
+                                ",\"extra_logical_bytes\":" + to_string(matches->extra) +
+                                ",\"hard_links_ignored\":" + to_string(matches->aliases) +
+                                ",\"skipped_reads\":" + to_string(matches->unreadable) +
+                                ",\"scan_skipped\":" + to_string(d.skipped) + ",\"files\":["
+                          : "\xEF\xBB\xBFgroup,relative_path,extension,logical_bytes\r\n";
+            root = 0;
+        }
         auto flush = [&]() {
             DWORD n = 0;
             if (!WriteFile(f, buffer.data(), DWORD(buffer.size()), &n, nullptr) || n != buffer.size())
@@ -67,12 +78,15 @@ bool writeReport(const Data &d, int root, const S &dest, bool json)
             buffer.clear();
         };
         V stack{root};
+        size_t row = 0;
         bool first = true;
         S base = join(path(d, root), L"");
-        while (!stack.empty() && !cancelReport)
+        while ((matches ? row < matches->ids.size() : !stack.empty()) && !cancelReport)
         {
-            int id = stack.back();
-            stack.pop_back();
+            int id = matches ? matches->ids[row] : stack.back();
+            if (!matches)
+                stack.pop_back();
+            string group = matches ? to_string(matches->groups[row++]) : "";
             auto &v = d.nodes[id];
             if (v.dir)
             {
@@ -85,11 +99,14 @@ bool writeReport(const Data &d, int root, const S &dest, bool json)
             {
                 if (!first)
                     buffer += ",";
-                buffer += "\n{\"relative_path\":" + name + ",\"extension\":" + ext +
+                buffer += "\n{";
+                if (matches)
+                    buffer += "\"group\":" + group + ",";
+                buffer += "\"relative_path\":" + name + ",\"extension\":" + ext +
                           ",\"logical_bytes\":" + to_string(v.bytes) + "}";
             }
             else
-                buffer += name + "," + ext + "," + to_string(v.bytes) + "\r\n";
+                buffer += (matches ? group + "," : "") + name + "," + ext + "," + to_string(v.bytes) + "\r\n";
             first = false;
             if (buffer.size() >= 65536)
                 flush();
@@ -112,7 +129,7 @@ bool writeReport(const Data &d, int root, const S &dest, bool json)
 }
 void exportReport()
 {
-    if (busy || reportThread.joinable() || dataSet->nodes.empty() || page != 0)
+    if (busy || reportThread.joinable() || dataSet->nodes.empty() || (page != 0 && !(page == 2 && copies.checked)))
         return;
     IFileSaveDialog *dlg = nullptr;
     if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg))))
@@ -120,9 +137,11 @@ void exportReport()
     COMDLG_FILTERSPEC formats[] = {{L"CSV (*.csv)", L"*.csv"}, {L"JSON (*.json)", L"*.json"}};
     dlg->SetFileTypes(2, formats);
     dlg->SetDefaultExtension(L"csv");
-    dlg->SetFileName(L"storage-report");
-    dlg->SetTitle(tr(L"Export this folder and all subfolders", L"Экспорт папки с подпапками",
-                     L"Exportar esta carpeta y sus subcarpetas"));
+    bool duplicateReport = page == 2;
+    dlg->SetFileName(duplicateReport ? L"duplicate-groups" : L"storage-report");
+    dlg->SetTitle(duplicateReport ? tr(L"Export duplicate groups", L"Экспорт дубликатов", L"Exportar duplicados")
+                                  : tr(L"Export this folder and all subfolders", L"Экспорт папки с подпапками",
+                                       L"Exportar esta carpeta y sus subcarpetas"));
     dlg->SetOptions(FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_STRICTFILETYPES);
     S dest;
     IShellItem *item = nullptr;
@@ -151,10 +170,10 @@ void exportReport()
         return;
     try
     {
-        reportThread = thread([dest, json, root = current, source = dataSet.get()] {
+        reportThread = thread([dest, json, duplicateReport, root = current, source = dataSet.get()] {
             try
             {
-                reportOK = writeReport(*source, root, dest, json);
+                reportOK = writeReport(*source, root, dest, json, duplicateReport ? &copies : nullptr);
             }
             catch (...)
             {
