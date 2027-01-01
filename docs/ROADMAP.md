@@ -30,6 +30,32 @@
 - Pinned maintainer patch, Explorer action, configurable keyboard commands and updater registration.
 - Test the launcher on a disposable Windows runner. Validate interactive behavior and signed cross-version upgrades before upstream distribution.
 
+## 0.9.4 • Shared navigation
+
+- Share focus, selection and pane navigation between the keyboard and an optional XInput controller.
+- Preserve mouse controls and WinRust shortcuts. Save the input preference per user.
+- Keep the executable size increase below 50 KiB versus 0.9.3. Avoid a Steam dependency.
+
+## 0.9.5 • Spatial navigation and prompts
+
+- Select nearby tiles by direction and geometry in each tiling mode.
+- Add contextual button hints and a clear focus indicator that follows the active input device.
+
+## 0.9.6 • Handheld and fullscreen options
+
+- Add optional fullscreen and larger text and controls for small displays.
+- Preserve the desktop layout and test the transition between modes.
+
+## 0.9.7 • Compatibility and performance
+
+- Test physical controllers, reconnects, focus changes, Steam Input, Big Picture and handheld scaling.
+- Measure idle CPU, frame time, memory and scan performance with and without controller input.
+
+## 1.0 • Stable release
+
+- Resolve blocking regressions, verify upgrades and rollback, review accessibility and complete distribution checks.
+- Track upstream acceptance and signing separately from standalone functionality.
+
 ## Future investigations
 
 - Benchmark cold scans on SSD and HDD volumes, deep trees and wide directories.

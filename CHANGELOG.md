@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.4 • Controller preview
+
+- Added shared arrow-key and XInput navigation with pane switching and independent scrolling.
+- Added controller menus for fixed drives, item options and layout settings. The controller toggle is saved per user.
+- Stopped polling outside the focused window. Require neutral input after connecting and limit repeat to navigation.
+- Added a simulated controller test to both Windows builds.
+
 ## 0.9.3 • Treemap and reliability preview
 
 Three development passes ship together in 0.9.3.

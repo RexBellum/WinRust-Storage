@@ -3,6 +3,7 @@
 fn main() {
     println!("cargo:rerun-if-changed=storage.cpp");
     println!("cargo:rerun-if-changed=treemap.h");
+    println!("cargo:rerun-if-changed=navigation.h");
 
     println!("cargo:rerun-if-changed=appearance.h");
     println!("cargo:rerun-if-changed=reports.h");
@@ -26,7 +27,7 @@ fn main() {
         .compile("storage_ui");
 
     // Keep this list in sync with the Windows libraries linked in build.cmd.
-    for lib in ["user32", "gdi32", "advapi32", "shell32", "ole32", "uuid", "dwmapi"] {
+    for lib in ["user32", "gdi32", "advapi32", "shell32", "ole32", "uuid", "dwmapi", "xinput"] {
         println!("cargo:rustc-link-lib={lib}");
     }
 }

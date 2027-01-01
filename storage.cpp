@@ -1125,7 +1125,10 @@ void moveSplit(POINT p)
 }
 
 // Offer independent choices for pane placement and the direction of treemap splits.
-void layoutMenu(POINT pt)
+bool controllerEnabled = true;
+void watchController(bool active);
+void showChoices(HMENU menu, int target);
+void layoutMenu(POINT pt, bool pad = false, int selected = 0)
 {
     HMENU menu = CreatePopupMenu();
     auto option = [&](int n, const wchar_t *s, bool checked) {
@@ -1140,11 +1143,28 @@ void layoutMenu(POINT pt)
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, 6, tr(L"Reset layout", L"Сбросить вид", L"Restablecer vista"));
     option(7, tr(L"Batch NTFS reads", L"Пакетное чтение NTFS", L"Lectura NTFS por lotes"), preferBatches);
+    option(8, tr(L"Controller input", L"Геймпад", L"Control por mando"), controllerEnabled);
     addPreferences(menu);
-    int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win, nullptr);
+    if (pad)
+    {
+        showChoices(menu, -1);
+        return;
+    }
+    int cmd = selected ? selected : TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win, nullptr);
     DestroyMenu(menu);
     if (!cmd)
         return;
+    if (cmd == 8)
+    {
+        controllerEnabled = !controllerEnabled;
+        DWORD value = controllerEnabled;
+        if (!testingUI && RegSetKeyValueW(HKEY_CURRENT_USER, layoutKey, L"Controller", REG_DWORD, &value,
+                                          sizeof(value)) != ERROR_SUCCESS)
+            status = L"Controller input changed for this session. Windows could not save the preference.";
+        watchController(GetFocus() == win);
+        redraw();
+        return;
+    }
     if (cmd == 7)
     {
         preferBatches = !preferBatches;
@@ -1232,9 +1252,9 @@ HMENU itemCommands(bool dir, int id)
 // using the selected node because another scan can finish while the menu is open.
 // Hidden navigation tests capture the requested node without opening a modal menu.
 int testMenuNode = -1;
-void itemMenu(int id, POINT pt)
+void itemMenu(int id, POINT pt, bool pad = false, int selected = 0)
 {
-    if (testingUI)
+    if (testingUI && !pad)
     {
         testMenuNode = id;
         return;
@@ -1243,7 +1263,12 @@ void itemMenu(int id, POINT pt)
         return;
     auto before = dataSet.get();
     HMENU m = itemCommands(before->nodes[id].dir, id);
-    int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win, nullptr);
+    if (pad)
+    {
+        showChoices(m, id);
+        return;
+    }
+    int cmd = selected ? selected : TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, win, nullptr);
     DestroyMenu(m);
     if (!cmd || busy || before != dataSet.get())
         return;
@@ -1771,12 +1796,28 @@ void run(int act, int id)
         }
         break;
     }
-    hover = -1;
-    hits.clear();
+    resetInteraction();
     redraw();
 }
 
-// Scale the drawing context and restore its original mapping before the bitmap is copied.
+// Mouse, keyboard and controller share selection and search reset semantics.
+void pickExtension(int key)
+{
+    int &active = busy && !appsBusy ? previewType : selectedType;
+
+    if (key != -2)
+        active = active == key ? -1 : key;
+    if (!busy && !typeQuery.empty())
+    {
+        typeQuery.clear();
+        tv.offset = 0;
+    }
+    hover = -1;
+    resetInteraction();
+    redraw();
+}
+#include "navigation.h"
+
 void renderClient(int w, int h)
 {
     // Layout is in 96-DPI units, clipped to a usable size on compact displays.
@@ -1785,7 +1826,13 @@ void renderClient(int w, int h)
     SetMapMode(dc, MM_ANISOTROPIC);
     SetWindowExtEx(dc, 96, 96, nullptr);
     SetViewportExtEx(dc, paintDpi, paintDpi, nullptr);
+    Pane original = focused() ? paneOf(hits[focusHit]) : Pane::None;
+    int action = focused() ? hits[focusHit].action : -1, id = focused() ? hits[focusHit].id : -1;
     paint(dip(w) + 1, dip(h) + 1);
+    if (original != Pane::None)
+        focusHit = hover = findTarget(original, action, id);
+    else
+        focusHit = -1;
     if (focusHit >= 0 && focusHit < int(hits.size()) && !busy)
     {
         auto area = hits[focusHit].r;
@@ -1794,6 +1841,7 @@ void renderClient(int w, int h)
         InflateRect(&area, -1, -1);
         outline(area, bg);
     }
+    choices.draw(dip(w), dip(h));
     RestoreDC(dc, state);
 }
 
@@ -1809,7 +1857,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 #ifdef WINRUST_HOST
     if (win && msg >= 0xc000 && storage_reload_keys(msg))
         return 0;
-    if (!testingUI && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
+    if (choices.entries.empty() && !testingUI && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
     {
         auto command = storage_key(unsigned(w));
         if (command)
@@ -1843,8 +1891,43 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         redraw();
         return 0;
     }
+    if (!choices.entries.empty())
+    {
+        if (msg == WM_KEYDOWN)
+        {
+            if (w == VK_ESCAPE)
+                navigate(Input::Back, false);
+            if (w == VK_RETURN && !(l & (1LL << 30)))
+                navigate(Input::Accept, false);
+            if (w == VK_UP || w == VK_DOWN)
+                navigate(w == VK_UP ? Input::Previous : Input::Next, false);
+            return 0;
+        }
+        if (msg == WM_CHAR || msg == WM_MOUSEWHEEL || msg == WM_LBUTTONDOWN)
+            return 0;
+        if (msg == WM_LBUTTONUP || msg == WM_RBUTTONUP)
+        {
+            choices.close();
+            return 0;
+        }
+        if (msg == WM_DROPFILES)
+            choices.close();
+    }
     switch (msg)
     {
+    case WM_SETFOCUS:
+    case WM_EXITMENULOOP:
+        if (win)
+            watchController(GetFocus() == win);
+        break;
+    case WM_KILLFOCUS:
+    case WM_ENTERMENULOOP:
+        if (win)
+        {
+            watchController(false);
+            choices.close();
+        }
+        break;
     case WM_DPICHANGED: {
         screenDpi = HIWORD(w) ? HIWORD(w) : 96;
         auto r = reinterpret_cast<RECT *>(l);
@@ -1863,6 +1946,11 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         ((MINMAXINFO *)l)->ptMinTrackSize = {820, 520};
         return 0;
     case WM_TIMER:
+        if (w == padTimer)
+        {
+            pollController();
+            return 0;
+        }
         if (w == 2)
         {
             if (reportReady && reportThread.joinable())
@@ -2015,6 +2103,11 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         redraw();
         return 0;
     case WM_MOUSEMOVE: {
+        if (focusHit >= 0)
+        {
+            focusHit = -1;
+            redraw();
+        }
         if (dragSplit)
         {
             moveSplit(mousePoint(l));
@@ -2044,18 +2137,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         int target = at(p);
         if (target >= 0 && hits[target].action == PickType)
         {
-            int &active = busy && !appsBusy ? previewType : selectedType;
-            int key = hits[target].id;
-            if (key != -2)
-                active = active == key ? -1 : key;
-            if (!busy && !typeQuery.empty())
-            {
-                typeQuery.clear();
-                tv.offset = 0;
-            }
-            hover = -1;
-            hits.clear();
-            redraw();
+            pickExtension(hits[target].id);
             return 0;
         }
         if (target >= 0 && !busy)
@@ -2087,6 +2169,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MOUSEWHEEL: {
+        focusHit = hover = -1;
         POINT p{(short)LOWORD(l), (short)HIWORD(l)};
         ScreenToClient(hwnd, &p);
         p = logical(p);
@@ -2115,39 +2198,29 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             return 0;
         }
 #endif
-        if (!busy && w == VK_TAB && !hits.empty())
+        if (!busy && w == VK_TAB)
         {
-            int count = int(hits.size()), delta = GetKeyState(VK_SHIFT) & 0x8000 ? -1 : 1;
-            if (focusHit < 0 && delta < 0)
-                focusHit = 0;
-            for (int i = 0; i < count; i++)
-            {
-                focusHit = (focusHit + count + delta) % count;
-                if (hits[focusHit].action >= 0)
-                    break;
-            }
-            hover = focusHit;
-            redraw();
+            cycleFocus(GetKeyState(VK_SHIFT) & 0x8000 ? -1 : 1);
             return 0;
         }
-        if (!busy && w == VK_RETURN && focusHit >= 0 && focusHit < int(hits.size()))
+        if (!busy && (w == VK_UP || w == VK_DOWN || w == VK_LEFT || w == VK_RIGHT))
         {
-            auto r = hits[focusHit].r;
-            focusHit = -1;
-            SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(px((r.left + r.right) / 2), px((r.top + r.bottom) / 2)));
+            navigate(w == VK_UP     ? Input::Previous
+                     : w == VK_DOWN ? Input::Next
+                     : w == VK_LEFT ? Input::Left
+                                    : Input::Right,
+                     false);
             return 0;
         }
-        // Resolve keyboard commands before clearing focus. Mouse hover may be on another row.
-        if (!busy && (w == VK_APPS || (w == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000))) && focusHit >= 0 &&
-            focusHit < int(hits.size()))
+        if (!busy && w == VK_RETURN && focused())
         {
-            auto target = hits[focusHit];
-            if (target.action == Enter || target.action == Options)
-            {
-                POINT pt = pixels({target.r.left + 8, target.r.bottom});
-                ClientToScreen(hwnd, &pt);
-                itemMenu(target.id, pt);
-            }
+            if (!(l & (1LL << 30)))
+                navigate(Input::Accept, false);
+            return 0;
+        }
+        if (!busy && (w == VK_APPS || (w == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000))) && focused())
+        {
+            navigate(Input::Context, false);
             return 0;
         }
         if (w != VK_SHIFT && w != VK_CONTROL)
@@ -2236,10 +2309,6 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             scroll += rows;
         if (w == VK_PRIOR)
             scroll -= rows;
-        if (w == VK_DOWN)
-            ++scroll;
-        if (w == VK_UP)
-            --scroll;
         if (w == VK_HOME)
             scroll = 0;
         if (w == VK_END)
@@ -2316,6 +2385,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         DestroyWindow(hwnd);
         return 0;
     case WM_DESTROY:
+        watchController(false);
         mapLayer.clear();
         frameBuffer.clear();
         stopScan = true;
@@ -2450,7 +2520,7 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.3  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.4  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                         CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
@@ -2701,6 +2771,108 @@ extern "C" int storage_main()
              live.done == live.found;
         return ok && frames > 0 ? 0 : 5;
     }
+    // Exercise XInput translation and the real window handlers without attaching a pad.
+    if (argc == 2 && S(args[1]) == L"--controller-test")
+    {
+        testingUI = true;
+        PadEdges sample;
+        XINPUT_GAMEPAD pad{};
+        pad.wButtons = XINPUT_GAMEPAD_A;
+        if (sample.feed(decodePad(pad), 0) != Input::None)
+            return 101;
+        sample.feed(Input::None, 1);
+        if (sample.feed(decodePad(pad), 2) != Input::Accept || sample.feed(decodePad(pad), 900) != Input::None)
+            return 102;
+        sample.feed(Input::None, 901);
+        pad = {};
+        pad.sThumbLY = -22000;
+        if (sample.feed(decodePad(pad), 902) != Input::Next || sample.feed(decodePad(pad), 1100) != Input::None ||
+            sample.feed(decodePad(pad), 1300) != Input::Next)
+            return 103;
+        pad.sThumbLY = -4000;
+        if (decodePad(pad) != Input::None)
+            return 104;
+        pad.bRightTrigger = 150;
+        if (decodePad(pad) != Input::NextPane)
+            return 105;
+        auto &d = *dataSet;
+        d.nodes = {{L"C:\\", 41, -1, true, {1}}, {L"Folder", 1, 0, true, {2}}, {L"A", 1, 1, false, {}, 0}};
+        for (int i = 0; i < 40; i++)
+        {
+            d.nodes[0].kids.push_back(i + 3);
+            d.nodes.push_back({L"file" + to_wstring(i), 1, 0, false, {}, i});
+            d.types.emplace_back(L"." + to_wstring(i), i ? 1 : 2);
+        }
+        auto draw = []() { SendMessageW(win, WM_PAINT, 0, 0); };
+        auto press = [&](Input key) {
+            navigate(key, true);
+            draw();
+        };
+        auto on = [](Pane pane) { return focused() && paneOf(hits[focusHit]) == pane; };
+        draw();
+        SendMessageW(win, WM_KEYDOWN, VK_DOWN, 0);
+        if (!on(Pane::List) || hits[focusHit].id != 1)
+            return 106;
+        press(Input::Context);
+        if (choices.target != 1 || choices.entries.empty())
+            return 107;
+        press(Input::Back);
+        press(Input::Accept);
+        if (current != 1)
+            return 108;
+        press(Input::Back);
+        if (current != 0)
+            return 109;
+        press(Input::Next);
+        press(Input::NextPane);
+        if (!on(Pane::Map))
+            return 110;
+        press(Input::NextPane);
+        if (!on(Pane::Types))
+            return 111;
+        press(Input::Highlight);
+        if (selectedType != 0 || matchAt(0) != 2 || !on(Pane::Types))
+            return 112;
+        press(Input::Highlight);
+        if (selectedType != -1)
+            return 113;
+        press(Input::ScrollDown);
+        if (scroll != 0 || tv.offset != 3 || !on(Pane::Types))
+            return 114;
+        press(Input::NextPane);
+        press(Input::NextPane);
+        press(Input::ScrollDown);
+        if (scroll != 3 || tv.offset != 3 || !on(Pane::List))
+            return 115;
+        press(Input::NextTab);
+        if (page != 1)
+            return 116;
+        press(Input::PrevTab);
+        press(Input::Next);
+        int visible = rows;
+        for (int i = 0; i < visible; i++)
+            press(Input::Next);
+        if (scroll != 1 || !on(Pane::List) || hits[focusHit].id != d.nodes[0].kids[visible])
+            return 117;
+        press(Input::Menu);
+        if (choices.entries.empty())
+            return 118;
+        press(Input::Next);
+        press(Input::Accept);
+        if (!layout.stacked || !choices.entries.empty())
+            return 119;
+        press(Input::Menu);
+        press(Input::Back);
+        if (!choices.entries.empty())
+            return 120;
+        busy = true;
+        stopScan = false;
+        navigate(Input::NextTab, true);
+        navigate(Input::Back, true);
+        if (!stopScan || page != 0)
+            return 121;
+        return 0;
+    }
     // Check navigation and divider dragging across both pane orientations and all tile modes.
     if (argc == 2 && S(args[1]) == L"--navigation-test")
     {
@@ -2908,6 +3080,9 @@ extern "C" int storage_main()
         return 0;
     }
     loadLayout();
+    DWORD enabled = 1, len = sizeof(enabled);
+    if (!RegGetValueW(HKEY_CURRENT_USER, layoutKey, L"Controller", RRF_RT_REG_DWORD, nullptr, &enabled, &len))
+        controllerEnabled = enabled != 0;
     ShowWindow(win, SW_SHOW);
     if (argc == 2 && args[1][0])
         start(args[1]);

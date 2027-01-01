@@ -1,4 +1,4 @@
-# WinRust Storage 0.9.3
+# WinRust Storage 0.9.4
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -58,3 +58,26 @@ This prerelease is for testing. It is an independent project and is not an offic
 ## License
 
 Choose the MIT License or Apache License 2.0. See LICENSE-MIT and LICENSE-APACHE. WinRust-MIT.txt preserves the upstream notice.
+
+## Keyboard and controller navigation
+
+In **Layout → Controller input**, turn XInput on or off for this Windows account. It starts enabled. Storage checks for the first connected XInput controller while focused. Release held controls after connecting or switching back to the window. Steam is optional.
+
+For a first test, press **View**, choose a fixed drive and press **A** to scan. Once the scan finishes, press **Down** to focus the first row. Press the right trigger twice to reach the file types if the map has tiles. Choose an extension and press **Y**. Press **Y** again to clear it.
+
+| Controller | Action |
+| --- | --- |
+| D-pad or left stick up / down | Move through controls within a pane, or through menu choices |
+| Left / right or LT / RT | Cycle through toolbar, list, map and file types, skipping empty panes |
+| Right stick up / down | Scroll three rows in the list or focused file types |
+| A | Activate the focused item. With no focus, first place focus |
+| B | Close the menu, cancel ongoing work, clear a search, go up a folder or return to the map |
+| X | Show options for the focused file or folder |
+| Y | Toggle a focused extension, clear a highlight or move to file types |
+| LB / RB | Previous / next tab in visible order |
+| Left / right stick click | Rescan / switch pane layout |
+| Menu / View | Open layout settings / pick a fixed drive |
+
+Arrow keys use the same navigation. Tab and Shift+Tab still visit individual controls, including row options. Press Enter to activate. Use Shift+F10 for file options. Mouse movement returns focus to the pointer.
+
+For Steam Big Picture, add the executable as a non-Steam shortcut and try a gamepad layout that supplies XInput. Avoid also mapping buttons to keyboard shortcuts. Disable **Controller input** if you prefer keyboard emulation. This preview uses sequential tile navigation. Windows dialogs, Explorer and Settings may need a keyboard or pointer. Physical controller and Steam Input testing is still pending.
