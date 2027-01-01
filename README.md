@@ -6,6 +6,12 @@
 
 Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
+## Download for Windows x64
+
+**[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.5.0-rc.2/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.5.0-rc.2/WinRust-Storage-0.5-RC2-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.5.0-rc.2/SHA256SUMS.txt)
+
+[RC2](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.5.0-rc.2) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Run the EXE as a standard user or extract the ZIP first. No installer, compiler or WinRust installation is required.
+
 **Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter of its block fills with teal. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
 [Build](#build-and-run) · [Controls](#controls) · [How scanning works](#how-scanning-works) · [Tests](#tests-and-profiling) · [WinRust integration](#experimental-winrust-integration) · [License](#license)
@@ -14,7 +20,7 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 
 The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The optional Rust wrapper and installer patch target **WinRust v0.9.1**. That integration still needs an end-to-end installer test.
 
-RC2 is an unsigned evaluation build. This repository contains the source and build scripts. CI verifies packages without publishing download assets. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+The [RC2 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.5.0-rc.2) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
 
 ## Build and run
 
