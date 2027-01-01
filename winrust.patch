@@ -10,14 +10,15 @@
      "plugins/view-bar-spotify",
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -4178,5 +4178,13 @@
+@@ -4189,5 +4189,14 @@
  
  [[package]]
 -name = "winrust-sign"
 +name = "winrust-storage"
-+version = "0.8.0"
++version = "0.9.0"
 +dependencies = [
 + "cc",
++ "embed-resource",
 + "winrust-common",
 +]
 +
@@ -37,60 +38,106 @@
  view-bar-spotify.exe = target/release/view-bar-spotify.exe
 --- a/common/src/install/mod.rs
 +++ b/common/src/install/mod.rs
-@@ -196,5 +196,6 @@
-         "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ar: "الاختصارات", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키", uk: "Гарячі клавіші", pl: "Skróty klawiszowe"),
-         "photoview" => t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어", uk: "Перегляд фото", pl: "Przeglądarka zdjęć"),
--        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل القرص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска", pl: "Analiza dysku"),
+@@ -198,5 +198,6 @@
+         "mod-store" => tr!("common_lib.mod_store"),
+         "photoview" => tr!("common_lib.photo_viewer"),
+-        "wiztree" => tr!("common_lib.disk_analysis"),
++        "wiztree" => tr!("common_lib.disk_analysis"),
 +        "winrust-storage" => "WinRust Storage",
-+        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل القرص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска", pl: "Analiza dysku"),
-         "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ar: "المفكرة والحاسبة وغيرها.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін.", pl: "Notatnik, Kalkulator i inne"),
-         "debloat" => t!("Отключить лишнее", "Debloat", ar: "إزالة الزوائد", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве", pl: "Wyłączanie zbędnych funkcji"),
-@@ -217,5 +218,6 @@
-         ("rust-shortcuts", r"rust-shortcuts\rust-shortcuts.exe"),
+         "wintools" => tr!("common_lib.notepad_calculator_co"),
+         "debloat" => tr!("common_lib.debloat"),
+@@ -221,5 +222,6 @@
+         ("mod-store", r"mod-store\mod-store.exe"),
          ("photoview", r"photoview\photoview.exe"),
 -        ("wiztree", r"winrust-disk\wiztree.exe"),
 +        ("wiztree", r"winrust-disk\wiztree.exe"),
 +        ("winrust-storage", r"winrust-storage\winrust-storage.exe"),
          ("wintools", r"wintools\wintools.exe"),
          ("debloat", r"debloat\debloat.exe"),
---- a/common/src/install/stale.rs
-+++ b/common/src/install/stale.rs
-@@ -24,5 +24,6 @@
-         "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
-         "photoview" => vec![pf.join(r"photoview\photoview.exe")],
--        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
-+        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
-+        "winrust-storage" => vec![pf.join(r"winrust-storage\winrust-storage.exe")],
-         "wintools" => vec![pf.join(r"wintools\wintools.exe")],
-         "debloat" => vec![pf.join(r"debloat\debloat.exe")],
+@@ -282,5 +284,6 @@
+             r"rs-search\rs.exe",
+             r"rtaskmgr\rtaskmgr-win32.exe",
+-            r"winrust-disk\wiztree.exe",
++            r"winrust-disk\wiztree.exe",
++            r"winrust-storage\winrust-storage.exe",
+             r"winrust-files\rs-files.exe",
+             r"winrust-shot\rs-shot.exe",
+@@ -293,5 +296,5 @@
+         }
+         let ids: Vec<&str> = installed_components_in(&dir).into_iter().map(|(id, _)| id).collect();
+-        assert_eq!(ids, vec!["rust-explorer-app", "winrust-shot", "rust-search", "rtaskmgr-win32", "wiztree", "wintools", "debloat"]);
++        assert_eq!(ids, vec!["rust-explorer-app", "winrust-shot", "rust-search", "rtaskmgr-win32", "wiztree", "winrust-storage", "wintools", "debloat"]);
+         let _ = fs::remove_dir_all(&dir);
+     }
+--- a/common/src/install/paths.rs
++++ b/common/src/install/paths.rs
+@@ -14,5 +14,6 @@
+     ("mod-store", &[r"mod-store\mod-store.exe"]),
+     ("photoview", &[r"photoview\photoview.exe"]),
+-    ("wiztree", &[r"winrust-disk\wiztree.exe"]),
++    ("wiztree", &[r"winrust-disk\wiztree.exe"]),
++    ("winrust-storage", &[r"winrust-storage\winrust-storage.exe"]),
+     ("wintools", &[r"wintools\wintools.exe"]),
+     ("debloat", &[r"debloat\debloat.exe"]),
 --- a/src/install/mod.rs
 +++ b/src/install/mod.rs
 @@ -232,5 +232,5 @@
          "rust-explorer" => rx_leftovers(),
          "rtaskmgr-win32" => tm_leftovers(),
--        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "rust-explorer-app" | "wintools" | "debloat" | "purge" => {
-+        "topbar" | "wiztree" | "winrust-storage" | "photoview" | "rust-settings" | "rust-shortcuts" | "rust-explorer-app" | "wintools" | "debloat" | "purge" => {
+-        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "mod-store" | "rust-explorer-app" | "winrust-shot" | "wintools" | "debloat" | "purge" => {
++        "topbar" | "wiztree" | "winrust-storage" | "photoview" | "rust-settings" | "rust-shortcuts" | "mod-store" | "rust-explorer-app" | "winrust-shot" | "wintools" | "debloat" | "purge" => {
              tool_files(name).is_ok_and(|files| !files.is_empty()) || tool_link(name).is_some() || match name {
                  "topbar" => program_files().join(r"WinRust\journal\topbar.txt").is_file() || ["topbar", "reshell"].iter().any(|n| {
 --- a/src/install/tools/mod.rs
 +++ b/src/install/tools/mod.rs
-@@ -120,5 +120,6 @@
-         "rust-shortcuts" => "WinRust Shortcuts",
+@@ -126,5 +126,6 @@
          "rust-explorer-app" => "WinRust Explorer",
+         "winrust-shot" => "WinRust Screenshot",
 -        "wiztree" => "WinRust Disk",
 +        "wiztree" => "WinRust Disk",
 +        "winrust-storage" => "WinRust Storage",
          "photoview" => "Photo viewer",
          _ => return None,
+--- a/src/install/tools/apps.rs
++++ b/src/install/tools/apps.rs
+@@ -99,5 +99,17 @@
+ }
+ 
+-/// Also moves an old install out of the real WizTree's folder: the shortcut then points at the new place.
++pub(crate) fn storage_dir() -> PathBuf {
++    program_files().join("winrust-storage")
++}
++
++pub(crate) fn storage_install() -> Result<(), String> {
++    tool_install("winrust-storage.exe", &storage_dir(), Some("WinRust Storage"))
++}
++
++pub(crate) fn storage_uninstall() -> Result<(), String> {
++    tool_remove("winrust-storage")
++}
++
++/// Also moves an old install out of the real WizTree's folder: the shortcut then points at the new place.
+ pub(crate) fn wz_install() -> Result<(), String> {
+     tool_install("wiztree.exe", &wz_dir(), Some("WinRust Disk"))?;
 --- a/src/selection.rs
 +++ b/src/selection.rs
 @@ -4,5 +4,5 @@
  
  pub(crate) fn selected_by_default(name: &str, installed: bool) -> bool {
 -    name != RUST_EXPLORER || installed
-+    (name != RUST_EXPLORER && name != "winrust-storage") || installed
++    installed || !matches!(name, RUST_EXPLORER | "winrust-storage")
  }
  
+@@ -121,5 +121,8 @@
+ 
+     #[test]
+-    fn fresh_install_does_not_replace_explorer_by_default() {
++    fn fresh_install_does_not_replace_explorer_by_default() {
++        assert!(!selected_by_default("winrust-storage", false));
++        assert!(!preselected("winrust-storage", false, true));
++        assert!(preselected("winrust-storage", true, false));
+         assert!(!selected_by_default(RUST_EXPLORER, false));
+         assert!(selected_by_default("topbar", false));
 --- a/scripts/update-plugin.ps1
 +++ b/scripts/update-plugin.ps1
 @@ -3,5 +3,5 @@
@@ -100,22 +147,90 @@
 +param([Parameter(Mandatory)][ValidateSet('rust-search', 'rtaskmgr-win32', 'topbar', 'rust-explorer', 'wiztree', 'winrust-storage', 'photoview', 'rust-settings', 'rust-shortcuts', 'wintools', 'debloat')][string]$name)
  $ErrorActionPreference = 'Stop'
  $root = Split-Path $PSScriptRoot
+--- a/src/update/release_targets.rs
++++ b/src/update/release_targets.rs
+@@ -18,5 +18,6 @@
+         "rs-wallpaper.exe" => vec![st_dir().join(name)],
+         "wintools.exe" => vec![wt_dir().join(name)],
+-        "wiztree.exe" => vec![wz_dir().join(name)], // never Program Files\wiztree: that path is also the real WizTree.exe (#410)
++        "winrust-storage.exe" => vec![storage_dir().join(name)],
++        "wiztree.exe" => vec![wz_dir().join(name)], // never Program Files\wiztree: that path is also the real WizTree.exe (#410)
+         "photoview.exe" | "rust-settings.exe" | "rust-shortcuts.exe" | "mod-store.exe" | "purge.exe" => vec![pf.join(name.trim_end_matches(".exe")).join(name)],
+         _ => vec![],
+@@ -45,5 +46,6 @@
+         "winrust-shot" => vec![("topbar.exe", shot_dir().join(SHOT_EXE))],
+         "wintools" => vec![("wintools.exe", wt_dir().join("wintools.exe"))],
+-        "wiztree" => vec![("wiztree.exe", wz_dir().join("wiztree.exe"))],
++        "wiztree" => vec![("wiztree.exe", wz_dir().join("wiztree.exe"))],
++        "winrust-storage" => vec![("winrust-storage.exe", storage_dir().join("winrust-storage.exe"))],
+         "photoview" => vec![("photoview.exe", pv_dir().join("photoview.exe"))],
+         "rust-settings" => vec![("rust-settings.exe", st_dir().join("rust-settings.exe")), ("rs-wallpaper.exe", st_dir().join("rs-wallpaper.exe"))],
+--- a/src/ui/layout.rs
++++ b/src/ui/layout.rs
+@@ -25,5 +25,6 @@
+         "rtaskmgr-win32" => (500.0, 58.0, 210.0, 196.0),
+         "photoview" => (724.0, 58.0, 236.0, 152.0),
+-        "wiztree" => (628.0, 268.0, 172.0, 162.0),
++        "wiztree" => (628.0, 224.0, 172.0, 130.0),
++        "winrust-storage" => (628.0, 366.0, 172.0, 126.0),
+         "debloat" => (814.0, 224.0, 146.0, 130.0),
+         "purge" => (814.0, 366.0, 146.0, 126.0),
+--- a/src/ui/draw.rs
++++ b/src/ui/draw.rs
+@@ -147,5 +147,6 @@
+         "rust-explorer" | "rust-explorer-app" => rgb(255, 159, 10),
+         "winrust-shot" => rgb(255, 105, 97),
+-        "wiztree" => rgb(191, 90, 242),
++        "wiztree" => rgb(191, 90, 242),
++        "winrust-storage" => rgb(38, 186, 162),
+         "photoview" => rgb(255, 55, 95),
+         "rust-shortcuts" => rgb(50, 173, 230),
+--- a/src/ui/art.rs
++++ b/src/ui/art.rs
+@@ -77,5 +77,5 @@
+             p.round(74.0, 44.0, 12.0, 12.0, 6.0, white, 255);
+         }
+-        "wiztree" => {
++        "wiztree" | "winrust-storage" => {
+             for (x, y, w, h, a) in [(8.0, 8.0, 70.0, 84.0, 255), (81.0, 8.0, 44.0, 48.0, 178), (128.0, 8.0, 24.0, 48.0, 115), (81.0, 59.0, 28.0, 33.0, 128), (112.0, 59.0, 40.0, 16.0, 217), (112.0, 78.0, 40.0, 14.0, 77)] {
+                 p.rect(x, y, w, h, c, a);
+--- a/src/ui/model.rs
++++ b/src/ui/model.rs
+@@ -34,5 +34,5 @@
+ pub(crate) fn risk_of(name: &str) -> Risk {
+     match name {
+-        "rust-settings" | "photoview" | "wiztree" | "rust-shortcuts" | "mod-store" | "rust-explorer-app" => Risk::App,
++        "rust-settings" | "photoview" | "wiztree" | "winrust-storage" | "rust-shortcuts" | "mod-store" | "rust-explorer-app" => Risk::App,
+         "purge" => Risk::Permanent,
+         _ => Risk::Replace,
+--- a/src/ui/info.rs
++++ b/src/ui/info.rs
+@@ -23,5 +23,11 @@
+             undo: tr!("installer.uninstall_deletes_the_app_and_cleans_up"),
+         },
+-        "wiztree" => PluginInfo {
++        "winrust-storage" => PluginInfo {
++            sub: tr!("installer.standalone_app_windows_stays"),
++            what: tr!("common_lib.storage_summary"),
++            touches: tr!("common_lib.storage_changes"),
++            undo: tr!("common_lib.storage_remove"),
++        },
++        "wiztree" => PluginInfo {
+             sub: tr!("installer.standalone_app_windows_stays"),
+             what: tr!("installer.visual_ntfs_mft_disk_space_treemap_in_se"),
 --- a/src/main.rs
 +++ b/src/main.rs
-@@ -138,5 +138,20 @@
+@@ -124,5 +124,17 @@
      },
      Plugin {
 -        name: "wiztree",
 +        name: "winrust-storage",
 +        title: Tr("WinRust Storage", "WinRust Storage", "WinRust Storage", "WinRust Storage", "WinRust Storage"),
 +        group: APPS,
-+        desc: Tr("Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review."),
-+        warn: Tr("Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut."),
-+        installed: || program_files().join(r"winrust-storage\winrust-storage.exe").is_file(),
-+        actions: Some((
-+            || tool_install("winrust-storage.exe", &program_files().join("winrust-storage"), Some("WinRust Storage")),
-+            || tool_remove("winrust-storage"),
-+        )),
++        desc: Tr("Карта диска и проверка дубликатов.", "Disk map, duplicate checks and reports.", "ディスク使用量と重複ファイルの確認。", "Mapa do disco e verificação de duplicados.", "磁盘空间图与重复文件检查。"),
++        warn: Tr("Добавляет программу и ярлык в меню Пуск.", "Adds an app and Start menu shortcut. No shell replacement.", "アプリとスタートメニューのショートカットを追加します。", "Adiciona o app e um atalho no menu Iniciar.", "添加应用与开始菜单快捷方式。"),
++        installed: || storage_dir().join("winrust-storage.exe").is_file(),
++        actions: Some((storage_install, storage_uninstall)),
 +        settings: false,
 +        bulk: true,
 +        glyph: "\u{EDA2}",
@@ -124,4 +239,157 @@
 +        name: "wiztree",
          title: Tr("Анализ диска", "Disk analysis", "ディスク分析", "Análise de disco", "磁盘分析"),
          group: APPS,
-# end
+--- a/plugins/rust-explorer/src/desktop/menu.rs
++++ b/plugins/rust-explorer/src/desktop/menu.rs
+@@ -56,5 +56,6 @@
+     // One row per family: two kinds of "new", five ways to open a terminal here, six switches of how the desktop looks.
+     // A column of nineteen equal rows is read from the top every time; each family is a submenu now.
+-    let disk = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
++    let storage = winrust_common::install::component_exe_paths("winrust-storage").into_iter().find(|p| p.is_file());
++    let disk = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
+     let paste_lbl = tr!("rust_explorer.paste");
+     let new = CreatePopupMenu();
+@@ -128,5 +129,6 @@
+         }
+         menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
+-        if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
++        if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
++        if storage.is_some() && dir.is_dir() && !in_zip() { menu::item(m, 71, "\u{EDA2}", "WinRust Storage", false); }
+         if has_property_sheet(&dir) {
+             menu::item(m, 5, "\u{E946}", tr!("rust_explorer.properties"), false);
+@@ -176,5 +178,6 @@
+         menu::sep(m);
+         menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
+-        if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
++        if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
++        if storage.is_some() && dir.is_dir() && !in_zip() { menu::item(m, 71, "\u{EDA2}", "WinRust Storage", false); }
+         menu::item(m, 5, "\u{E946}", tr!("rust_explorer.properties"), false);
+         menu::sep(m);
+@@ -266,5 +269,9 @@
+             return;
+         }
+-        6 => { // wiztree takes the drive letter and asks for admin rights itself
++        71 => {
++            if let Some(exe) = storage { let _ = std::process::Command::new(exe).arg(&dir).spawn(); }
++            return;
++        }
++        6 => { // wiztree takes the drive letter and asks for admin rights itself
+             let drive: String = dir.to_string_lossy().chars().take(2).collect();
+             if let Some(exe) = disk { let _ = std::process::Command::new(exe).arg(drive).spawn(); }
+@@ -329,5 +336,5 @@
+             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+             20, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44,
+-            45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91, MENU_MORE as usize,
++            45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 90, 91, MENU_MORE as usize,
+         ];
+         let ranges = [
+--- a/common/src/shortcuts/catalog.rs
++++ b/common/src/shortcuts/catalog.rs
+@@ -11,8 +11,9 @@
+     TaskMgr,
+     PhotoView,
+-    WizTree,
++    WizTree,
++    Storage,
+ }
+ 
+-pub const TOOLS: [Tool; 6] = [Tool::Search, Tool::Topbar, Tool::Explorer, Tool::TaskMgr, Tool::PhotoView, Tool::WizTree];
++pub const TOOLS: [Tool; 7] = [Tool::Search, Tool::Topbar, Tool::Explorer, Tool::TaskMgr, Tool::PhotoView, Tool::WizTree, Tool::Storage];
+ 
+ pub(crate) fn program_file(rel: &str) -> PathBuf {
+@@ -36,5 +37,6 @@
+             Tool::TaskMgr => "rtaskmgr-win32",
+             Tool::PhotoView => "photoview",
+-            Tool::WizTree => "wiztree",
++            Tool::WizTree => "wiztree",
++            Tool::Storage => "winrust-storage",
+         }
+     }
+@@ -49,5 +51,6 @@
+             Tool::TaskMgr => tr!("common_lib.task_manager_rtaskmgr"),
+             Tool::PhotoView => tr!("common_lib.photo_viewer_photoview"),
+-            Tool::WizTree => tr!("common_lib.disk_analysis_wiztree"),
++            Tool::WizTree => tr!("common_lib.disk_analysis_wiztree"),
++            Tool::Storage => "WinRust Storage",
+         }
+     }
+@@ -59,5 +62,6 @@
+             Tool::TaskMgr => "\u{E9D9}",
+             Tool::PhotoView => "\u{E91B}",
+-            Tool::WizTree => "\u{EDA2}",
++            Tool::WizTree => "\u{EDA2}",
++            Tool::Storage => "\u{EDA2}",
+         }
+     }
+@@ -71,5 +75,6 @@
+             Tool::TaskMgr => c(48, 209, 88),
+             Tool::PhotoView => c(255, 55, 95),
+-            Tool::WizTree => c(191, 90, 242),
++            Tool::WizTree => c(191, 90, 242),
++            Tool::Storage => c(38, 186, 162),
+         }
+     }
+@@ -81,5 +86,6 @@
+             Tool::TaskMgr => pf(r"rtaskmgr\rtaskmgr-win32.exe"),
+             Tool::PhotoView => pf(r"photoview\photoview.exe"),
+-            Tool::WizTree => {
++            Tool::Storage => pf(r"winrust-storage\winrust-storage.exe"),
++            Tool::WizTree => {
+                 pf(r"winrust-disk\wiztree.exe")
+                     || std::fs::read(program_file(r"wiztree\wiztree.exe"))
+@@ -204,5 +210,9 @@
+     DiskUp, "wiztree.up", WizTree, false, (0, 0x08), "common_lib.shortcut_wiztree_up";
+     DiskRefresh, "wiztree.refresh", WizTree, false, (0, 0x74), "common_lib.shortcut_wiztree_refresh";
+-    DiskNextDrive, "wiztree.next_drive", WizTree, false, (0, 0x09), "common_lib.shortcut_wiztree_next_drive";
++    DiskNextDrive, "wiztree.next_drive", WizTree, false, (0, 0x09), "common_lib.shortcut_wiztree_next_drive";
++    StorageScan, "storage.scan", Storage, false, (C, 0x4F), "common_lib.storage_scan";
++    StorageRescan, "storage.rescan", Storage, false, (0, 0x74), "common_lib.shortcut_wiztree_refresh";
++    StorageExport, "storage.export", Storage, false, (C, 0x45), "common_lib.storage_export";
++    StorageLayout, "storage.layout", Storage, false, (C, 0x4C), "common_lib.storage_layout";
+ }
+ 
+--- a/locales/common/en.toml
++++ b/locales/common/en.toml
+@@ -255,5 +255,11 @@
+ "common_lib.shortcut_wiztree_next_drive" = "Next drive"
+ "common_lib.shortcut_wiztree_refresh" = "Rescan"
+-"common_lib.shortcut_wiztree_up" = "Up one level"
++"common_lib.shortcut_wiztree_up" = "Up one level"
++"common_lib.storage_summary" = "Disk map, duplicate checks and folder reports."
++"common_lib.storage_changes" = "Program Files, a Start menu shortcut and per-user preferences."
++"common_lib.storage_remove" = "Removes the app and shortcut. Keeps preferences and reports."
++"common_lib.storage_scan" = "Scan folder"
++"common_lib.storage_export" = "Export report"
++"common_lib.storage_layout" = "Switch layout"
+ "common_lib.remove_windows_junk_irreversible" = "Remove Windows junk (irreversible)"
+ "common_lib.scan_worker_stopped_unexpectedly" = "scan worker stopped unexpectedly"
+--- a/locales/common/es.toml
++++ b/locales/common/es.toml
+@@ -255,5 +255,11 @@
+ "common_lib.shortcut_wiztree_next_drive" = "Unidad siguiente"
+ "common_lib.shortcut_wiztree_refresh" = "Volver a analizar"
+-"common_lib.shortcut_wiztree_up" = "Subir un nivel"
++"common_lib.shortcut_wiztree_up" = "Subir un nivel"
++"common_lib.storage_summary" = "Mapa del disco, duplicados e informes."
++"common_lib.storage_changes" = "Archivos de programa, acceso directo y opciones de usuario."
++"common_lib.storage_remove" = "Quita la aplicación y el acceso directo. Conserva ajustes e informes."
++"common_lib.storage_scan" = "Analizar carpeta"
++"common_lib.storage_export" = "Exportar informe"
++"common_lib.storage_layout" = "Cambiar diseño"
+ "common_lib.remove_windows_junk_irreversible" = "Quitar la basura de Windows (irreversible)"
+ "common_lib.scan_worker_stopped_unexpectedly" = "un trabajador de análisis se detuvo inesperadamente"
+--- a/locales/common/ru.toml
++++ b/locales/common/ru.toml
+@@ -255,5 +255,11 @@
+ "common_lib.shortcut_wiztree_next_drive" = "Следующий диск"
+ "common_lib.shortcut_wiztree_refresh" = "Сканировать заново"
+-"common_lib.shortcut_wiztree_up" = "На уровень вверх"
++"common_lib.shortcut_wiztree_up" = "На уровень вверх"
++"common_lib.storage_summary" = "Карта диска, дубликаты и отчёты."
++"common_lib.storage_changes" = "Программа, ярлык в меню Пуск и личные настройки."
++"common_lib.storage_remove" = "Удаляет программу и ярлык. Сохраняет настройки и отчёты."
++"common_lib.storage_scan" = "Сканировать папку"
++"common_lib.storage_export" = "Экспорт отчёта"
++"common_lib.storage_layout" = "Сменить вид"
+ "common_lib.remove_windows_junk_irreversible" = "Удалить мусор Windows (необратимо)"
+ "common_lib.scan_worker_stopped_unexpectedly" = "поток сканирования неожиданно остановился"

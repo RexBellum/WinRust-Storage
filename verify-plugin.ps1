@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][string]$Checkout)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Checkout).Path
 foreach($name in 'cargo','rustc','git'){[void](Get-Command $name -ErrorAction Stop)}
-if(!(Test-Path -LiteralPath (Join-Path $root 'plugins\winrust-storage\Cargo.toml'))){throw 'First integrate into a clean v0.9.1 checkout with integrate.ps1.'}
+if(!(Test-Path -LiteralPath (Join-Path $root 'plugins\winrust-storage\Cargo.toml'))){throw 'First integrate into a clean pinned checkout with integrate.ps1.'}
 Push-Location $root
 try{
  cargo build --release --locked -p winrust-storage
@@ -14,6 +14,10 @@ try{
  $p=Start-Process -FilePath $exe -ArgumentList $test -PassThru -Wait -WindowStyle Hidden
  if($p.ExitCode -ne 0){throw "$test failed with $($p.ExitCode)"}
  }
- Write-Output 'Wrapper checks passed. No components installed or removed.'
+ if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.0'){throw 'Missing plugin resources'}
+ Write-Output 'Wrapper checks passed'
+ cargo test --locked -p plugin-launcher --test installer-desktop --test install-selection --test ui-model --test cli-list --test install-preview
+ if($LASTEXITCODE){throw 'Installer tests failed'}
+ cargo check --locked -p rust-explorer -p rust-shortcuts
+ if($LASTEXITCODE){throw 'Explorer or shortcuts build failed'}
 }finally{Pop-Location}
-

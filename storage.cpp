@@ -1770,8 +1770,43 @@ void renderClient(int w, int h)
 // Window message handling
 // Keep user input and drawing on the UI thread. Workers signal completion through
 // WM_APP + 1, with WM_TIMER as a fallback if the notification cannot be posted.
+#ifdef WINRUST_HOST
+extern "C" unsigned storage_key(unsigned);
+extern "C" bool storage_reload_keys(unsigned);
+#endif
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 {
+#ifdef WINRUST_HOST
+    if (win && msg >= 0xc000 && storage_reload_keys(msg))
+        return 0;
+    if (!testingUI && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
+    {
+        auto command = storage_key(unsigned(w));
+        if (command)
+        {
+            if (busy || (l & (1LL << 30)))
+                return 0;
+            switch (command)
+            {
+            case 1:
+                choose();
+                break;
+            case 2:
+                run(Rescan, 0);
+                break;
+            case 3:
+                exportReport();
+                break;
+            case 4:
+                layout.stacked ^= 1;
+                saveLayout();
+                redraw();
+                break;
+            }
+            return 0;
+        }
+    }
+#endif
     if (win && ((styleChanged && msg == styleChanged) || msg == WM_SETTINGCHANGE) && !testingUI)
     {
         applyAppearance();
@@ -2030,11 +2065,13 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             cancelReport = true;
             return 0;
         }
+#ifndef WINRUST_HOST
         if (w == 'E' && (GetKeyState(VK_CONTROL) & 0x8000))
         {
             exportReport();
             return 0;
         }
+#endif
         if (!busy && w == VK_TAB && !hits.empty())
         {
             int count = int(hits.size()), delta = GetKeyState(VK_SHIFT) & 0x8000 ? -1 : 1;
@@ -2072,16 +2109,20 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         }
         if (w != VK_SHIFT && w != VK_CONTROL)
             focusHit = -1;
+#ifndef WINRUST_HOST
         if (!busy && w == 'O' && (GetKeyState(VK_CONTROL) & 0x8000))
         {
             choose();
             return 0;
         }
+#endif
+#ifndef WINRUST_HOST
         if (!busy && w == VK_F5)
         {
             run(Rescan, 0);
             return 0;
         }
+#endif
         if (!busy && (GetKeyState(VK_CONTROL) & 0x8000) && w >= '1' && w <= '5')
         {
             constexpr int pages[] = {0, 1, 3, 4, 2};
@@ -2128,6 +2169,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
                 itemMenu(current, p);
             return 0;
         }
+#ifndef WINRUST_HOST
         if (!busy && w == 'L' && (GetKeyState(VK_CONTROL) & 0x8000))
         {
             layout.stacked ^= 1;
@@ -2135,6 +2177,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             redraw();
             return 0;
         }
+#endif
         if (!busy && w == VK_BACK && page == 0)
             run(Up, 0);
         if (w == VK_ESCAPE)
@@ -2348,7 +2391,7 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.8  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                         CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)

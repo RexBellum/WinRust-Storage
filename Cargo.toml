@@ -1,6 +1,6 @@
 [package]
 name = "winrust-storage"
-version = "0.8.0"
+version = "0.9.0"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/RexBellum/WinRust-Storage"
 edition = "2024"
@@ -8,6 +8,7 @@ build = "build.rs"
 
 [build-dependencies]
 cc = "1"
+embed-resource = "3"
 
 [[bin]]
 name = "winrust-storage"

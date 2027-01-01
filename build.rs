@@ -7,6 +7,9 @@ fn main() {
     println!("cargo:rerun-if-changed=reports.h");
     println!("cargo:rerun-if-changed=duplicates.h");
     println!("cargo:rerun-if-changed=enumeration.h");
+    println!("cargo:rerun-if-changed=storage.rc");
+    println!("cargo:rerun-if-changed=storage.ico");
+    embed_resource::compile("storage.rc", embed_resource::NONE).manifest_required().unwrap();
     // Rust supplies main here. CARGO_PLUGIN omits only the standalone wWinMain
     // while retaining storage_main, the shared entry point called from main.rs.
     println!("cargo:rustc-check-cfg=cfg(winrust_host)");
