@@ -7,6 +7,8 @@ foreach($name in 'cargo','rustc','git'){[void](Get-Command $name -ErrorAction St
 if(!(Test-Path -LiteralPath (Join-Path $root 'plugins\winrust-storage\Cargo.toml'))){throw 'First integrate into a clean pinned checkout with integrate.ps1.'}
 Push-Location $root
 try{
+ cargo clippy --locked --release -p winrust-storage --all-targets -- -D warnings
+ if($LASTEXITCODE){throw 'Storage lint checks failed'}
  cargo build --release --locked -p winrust-storage
  if($LASTEXITCODE){throw 'Cargo build failed'}
  $exe=Join-Path $root 'target\release\winrust-storage.exe'
@@ -23,6 +25,8 @@ try{
  cargo test --release --locked -p plugin-launcher --test installer-desktop --test install-selection --test ui-model --test cli-list --test install-preview
  if($LASTEXITCODE){throw 'Installer tests failed'}
  }finally{$env:WINRUST_STUB_PAYLOAD=$previous}
+ cargo test --release --locked -p winrust-common --lib install:: 
+ if($LASTEXITCODE){throw 'Shared install registry tests failed'}
  cargo check --release --locked -p rust-explorer -p rust-shortcuts
  if($LASTEXITCODE){throw 'Explorer or shortcuts build failed'}
 }finally{Pop-Location}

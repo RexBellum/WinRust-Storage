@@ -24,7 +24,7 @@ git -C $root apply $patch
 if($LASTEXITCODE){throw 'Patch failed.'}
 New-Item -ItemType Directory -Path $dst | Out-Null
 foreach($file in $files){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $dst}
-[IO.File]::AppendAllText("$dst\Cargo.toml","`n[dependencies]`nwinrust-common = { path = `"../../common`" }`n")
+[IO.File]::AppendAllText("$dst\Cargo.toml","`n[lints]`nworkspace = true`n`n[dependencies]`nwinrust-common = { path = `"../../common`" }`n")
 $build=[IO.File]::ReadAllText("$dst\build.rs")
 [IO.File]::WriteAllText("$dst\build.rs",$build.Replace('// WINRUST_HOST_CONFIG','println!("cargo:rustc-cfg=winrust_host"); native.define("WINRUST_HOST", None);'))
 if($PatchOut){
