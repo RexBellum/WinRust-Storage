@@ -1,0 +1,126 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -138,5 +138,6 @@
+     "plugins/rs-shell",
+     "plugins/rs-wallpaper",
+-    "plugins/wiztree",
++    "plugins/wiztree",
++    "plugins/winrust-storage",
+     "plugins/photoview",
+     "plugins/view-bar-spotify",
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4178,5 +4178,12 @@
+ 
+ [[package]]
+-name = "winrust-sign"
++name = "winrust-storage"
++version = "0.5.0-rc.2"
++dependencies = [
++ "cc",
++]
++
++[[package]]
++name = "winrust-sign"
+ version = "0.1.0"
+ dependencies = [
+--- a/payload.txt
++++ b/payload.txt
+@@ -10,5 +10,6 @@
+ rust-explorer.exe = target/release/rust-explorer.exe
+ rs-shell.exe = target/release/rs-shell.exe
+-wiztree.exe = target/release/wiztree.exe
++wiztree.exe = target/release/wiztree.exe
++winrust-storage.exe = target/release/winrust-storage.exe
+ photoview.exe = target/release/photoview.exe
+ view-bar-spotify.exe = target/release/view-bar-spotify.exe
+--- a/common/src/install/mod.rs
++++ b/common/src/install/mod.rs
+@@ -196,5 +196,6 @@
+         "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ar: "الاختصارات", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키", uk: "Гарячі клавіші", pl: "Skróty klawiszowe"),
+         "photoview" => t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어", uk: "Перегляд фото", pl: "Przeglądarka zdjęć"),
+-        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل القرص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска", pl: "Analiza dysku"),
++        "winrust-storage" => "WinRust Storage",
++        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل القرص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска", pl: "Analiza dysku"),
+         "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ar: "المفكرة والحاسبة وغيرها.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін.", pl: "Notatnik, Kalkulator i inne"),
+         "debloat" => t!("Отключить лишнее", "Debloat", ar: "إزالة الزوائد", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве", pl: "Wyłączanie zbędnych funkcji"),
+@@ -217,5 +218,6 @@
+         ("rust-shortcuts", r"rust-shortcuts\rust-shortcuts.exe"),
+         ("photoview", r"photoview\photoview.exe"),
+-        ("wiztree", r"winrust-disk\wiztree.exe"),
++        ("wiztree", r"winrust-disk\wiztree.exe"),
++        ("winrust-storage", r"winrust-storage\winrust-storage.exe"),
+         ("wintools", r"wintools\wintools.exe"),
+         ("debloat", r"debloat\debloat.exe"),
+--- a/common/src/install/stale.rs
++++ b/common/src/install/stale.rs
+@@ -24,5 +24,6 @@
+         "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
+         "photoview" => vec![pf.join(r"photoview\photoview.exe")],
+-        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
++        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
++        "winrust-storage" => vec![pf.join(r"winrust-storage\winrust-storage.exe")],
+         "wintools" => vec![pf.join(r"wintools\wintools.exe")],
+         "debloat" => vec![pf.join(r"debloat\debloat.exe")],
+--- a/src/install/mod.rs
++++ b/src/install/mod.rs
+@@ -232,5 +232,5 @@
+         "rust-explorer" => rx_leftovers(),
+         "rtaskmgr-win32" => tm_leftovers(),
+-        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "rust-explorer-app" | "wintools" | "debloat" | "purge" => {
++        "topbar" | "wiztree" | "winrust-storage" | "photoview" | "rust-settings" | "rust-shortcuts" | "rust-explorer-app" | "wintools" | "debloat" | "purge" => {
+             tool_files(name).is_ok_and(|files| !files.is_empty()) || tool_link(name).is_some() || match name {
+                 "topbar" => program_files().join(r"WinRust\journal\topbar.txt").is_file() || ["topbar", "reshell"].iter().any(|n| {
+--- a/src/install/tools/mod.rs
++++ b/src/install/tools/mod.rs
+@@ -120,5 +120,6 @@
+         "rust-shortcuts" => "WinRust Shortcuts",
+         "rust-explorer-app" => "WinRust Explorer",
+-        "wiztree" => "WinRust Disk",
++        "wiztree" => "WinRust Disk",
++        "winrust-storage" => "WinRust Storage",
+         "photoview" => "Photo viewer",
+         _ => return None,
+--- a/src/selection.rs
++++ b/src/selection.rs
+@@ -4,5 +4,5 @@
+ 
+ pub(crate) fn selected_by_default(name: &str, installed: bool) -> bool {
+-    name != RUST_EXPLORER || installed
++    (name != RUST_EXPLORER && name != "winrust-storage") || installed
+ }
+ 
+--- a/scripts/update-plugin.ps1
++++ b/scripts/update-plugin.ps1
+@@ -3,5 +3,5 @@
+ # Build + copy need no admin. The update step does: from a normal shell this script asks for it via a UAC prompt (the user clicks Yes),
+ # then prints the last lines of %ProgramData%\plugin-launcher\install.log (the elevated window's own output is lost).
+-param([Parameter(Mandatory)][ValidateSet('rust-search', 'rtaskmgr-win32', 'topbar', 'rust-explorer', 'wiztree', 'photoview', 'rust-settings', 'rust-shortcuts', 'wintools', 'debloat')][string]$name)
++param([Parameter(Mandatory)][ValidateSet('rust-search', 'rtaskmgr-win32', 'topbar', 'rust-explorer', 'wiztree', 'winrust-storage', 'photoview', 'rust-settings', 'rust-shortcuts', 'wintools', 'debloat')][string]$name)
+ $ErrorActionPreference = 'Stop'
+ $root = Split-Path $PSScriptRoot
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -138,5 +138,20 @@
+     },
+     Plugin {
+-        name: "wiztree",
++        name: "winrust-storage",
++        title: Tr("WinRust Storage", "WinRust Storage", "WinRust Storage", "WinRust Storage", "WinRust Storage"),
++        group: APPS,
++        desc: Tr("Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review.", "Disk map, large files, application inventory and cleanup review."),
++        warn: Tr("Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut.", "Adds a native executable and Start menu shortcut."),
++        installed: || program_files().join(r"winrust-storage\winrust-storage.exe").is_file(),
++        actions: Some((
++            || tool_install("winrust-storage.exe", &program_files().join("winrust-storage"), Some("WinRust Storage")),
++            || tool_remove("winrust-storage"),
++        )),
++        settings: false,
++        bulk: true,
++        glyph: "\u{EDA2}",
++    },
++    Plugin {
++        name: "wiztree",
+         title: Tr("Анализ диска", "Disk analysis", "ディスク分析", "Análise de disco", "磁盘分析"),
+         group: APPS,
+# end

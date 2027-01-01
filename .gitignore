@@ -1,0 +1,17 @@
+/work/
+/outputs/
+/target/
+/WinRust-091/
+.vs/
+*.exe
+*.zip
+*.obj
+*.res
+*.pdb
+*.ilk
+*.log
+*.pfx
+*.p12
+*.key
+.env
+SHA256SUMS.txt
