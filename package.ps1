@@ -19,7 +19,7 @@ try{
  Copy-Item GUIDE.md "$portable\README.md"
  Copy-Item RELEASE.md "$portable\RELEASE.md"
  ((Get-FileHash winrust-storage.exe).Hash.ToLowerInvariant()+'  winrust-storage.exe') | Set-Content "$portable\SHA256SUMS.txt" -Encoding ascii
- Copy-Item storage.cpp,appearance.h,reports.h,duplicates.h,enumeration.h,compare.ps1,storage.rc,storage.ico,make-icon.ps1,build.cmd,build.rs,main.rs,Cargo.toml,test.ps1,regression.ps1,profile.cpp,profile.cmd,verify-plugin.ps1,verify-private.ps1,integrate.ps1,winrust.patch,README.md,GUIDE.md,package.ps1 $source
+ Copy-Item storage.cpp,appearance.h,reports.h,duplicates.h,enumeration.h,compare.ps1,setup.iss,build-setup.ps1,verify-setup.ps1,verify-host.ps1,storage.rc,storage.ico,make-icon.ps1,build.cmd,build.rs,main.rs,Cargo.toml,test.ps1,regression.ps1,profile.cpp,profile.cmd,verify-plugin.ps1,verify-private.ps1,integrate.ps1,winrust.patch,README.md,GUIDE.md,package.ps1 $source
  Copy-Item docs -Destination $source -Recurse
  Copy-Item RELEASE.md "$source\RELEASE.md"
  Compress-Archive "$portable\*" "outputs\$base-Portable.zip" -Force
