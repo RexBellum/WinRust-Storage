@@ -4,14 +4,14 @@ Storage is an independent proposal. Adding it to a public WinRust release requir
 
 ## Apply after approval
 
-The [self-contained patch](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.4/WinRust-Storage-0.9.4.patch) includes the plugin source, binary icon, resource script, notices and all host changes. The baseline is [HuhDept/WinRust at bf4b412ec7](https://github.com/HuhDept/WinRust/commit/bf4b412ec7bbc18fe053818cda26f765a281c5ea). Use a fresh clone, PowerShell 7, Git, stable Rust for MSVC, Visual Studio C++ and a Windows SDK. Put the patch beside the clone.
+The [self-contained patch](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.5/WinRust-Storage-0.9.5.patch) includes the plugin source, binary icon, resource script, notices and all host changes. The baseline is [HuhDept/WinRust at bf4b412ec7](https://github.com/HuhDept/WinRust/commit/bf4b412ec7bbc18fe053818cda26f765a281c5ea). Use a fresh clone, PowerShell 7, Git, stable Rust for MSVC, Visual Studio C++ and a Windows SDK. Put the patch beside the clone.
 
 ~~~powershell
 git clone https://github.com/HuhDept/WinRust.git WinRust-review
 Set-Location WinRust-review
 git switch -c review/storage bf4b412ec7bbc18fe053818cda26f765a281c5ea
-git apply --check --index ../WinRust-Storage-0.9.4.patch
-git apply --index ../WinRust-Storage-0.9.4.patch
+git apply --check --index ../WinRust-Storage-0.9.5.patch
+git apply --index ../WinRust-Storage-0.9.5.patch
 git diff --cached --stat
 .\scripts\build-all.ps1
 .\scripts\check.ps1
@@ -38,7 +38,7 @@ The standalone installer has its own per-user identity and shortcut. For testing
 Use this alternative **instead of applying the downloaded patch**. From this repository root, point the scripts at an untouched checkout of the pinned commit.
 
 ~~~powershell
-.\integrate.ps1 -Checkout ..\WinRust-review -PatchOut "$pwd\WinRust-Storage-0.9.4.patch"
+.\integrate.ps1 -Checkout ..\WinRust-review -PatchOut "$pwd\WinRust-Storage-0.9.5.patch"
 .\verify-plugin.ps1 -Checkout ..\WinRust-review
 ~~~
 

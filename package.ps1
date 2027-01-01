@@ -3,13 +3,13 @@
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try{
- $base='WinRust-Storage-0.9.4'
+ $base='WinRust-Storage-0.9.5'
  $stage=Join-Path $PSScriptRoot ('work\pack-'+[guid]::NewGuid().ToString('N'))
  $portable=Join-Path $stage 'portable'
  $source=Join-Path $stage 'developer'
  New-Item -ItemType Directory -Path $portable,$source -Force | Out-Null
  New-Item -ItemType Directory -Path outputs -Force | Out-Null
- if((Get-Item winrust-storage.exe).VersionInfo.ProductVersion -ne '0.9.4'){throw 'Wrong version'}
+ if((Get-Item winrust-storage.exe).VersionInfo.ProductVersion -ne '0.9.5'){throw 'Wrong version'}
  # Keep the license choice and the upstream attribution together in both distributions.
  $notices = @('LICENSE','LICENSE-MIT','LICENSE-APACHE','WinRust-MIT.txt')
  foreach ($destination in @($portable,$source)) {

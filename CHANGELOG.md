@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5 • Spatial navigation
+
+- Navigate visible tiles by direction with the arrow keys, D-pad or left stick. Use F6 and Shift+F6 or the triggers to change panes.
+- Follow the current selection with a high-contrast outline and contextual controller or keyboard prompts.
+- Restore focus to the previous row or tile when returning from a folder. Preserve focus after Windows translates Tab, Enter and Backspace into character messages.
+- Test uneven tile arrangements, edges, pane changes and input switching in addition to all six layout and tiling combinations.
+
 ## 0.9.4 • Controller preview
 
 - Added shared arrow-key and XInput navigation with pane switching and independent scrolling.

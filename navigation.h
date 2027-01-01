@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 #pragma once
 #include <Xinput.h>
+#include <tuple>
 #pragma comment(lib, "xinput.lib")
 
 // Hit rectangles are rebuilt on each paint. A list row and its map tile share
@@ -198,10 +199,153 @@ enum class Input
     ScrollDown
 };
 
+// Work in logical coordinates, using only visible map targets. Project the
+// direction onto one axis so all four moves use identical tie breaking.
+// Prefer a shared span, then the nearest edge and the tile under the center ray.
+int adjacentTile(Input direction)
+{
+    if (!focused() || paneOf(hits[focusHit]) != Pane::Map)
+        return -1;
+    const bool horizontal = direction == Input::Left || direction == Input::Right;
+    const bool forward = direction == Input::Next || direction == Input::Right;
+    const RECT a = hits[focusHit].r;
+    const LONG lo = horizontal ? a.top : a.left, hi = horizontal ? a.bottom : a.right;
+    const LONG edge = horizontal ? (forward ? a.right : a.left) : (forward ? a.bottom : a.top);
+    int best = focusHit;
+    using Score = tuple<bool, LONG, LONG, LONG, int>;
+    Score minimum{};
+    for (int i = 0; i < int(hits.size()); i++)
+    {
+        const Hit &candidate = hits[i];
+        if (candidate.action != Enter || i == focusHit || paneOf(candidate) != Pane::Map)
+            continue;
+        const RECT b = candidate.r;
+        LONG nearEdge = horizontal ? (forward ? b.left : b.right) : (forward ? b.top : b.bottom);
+        LONG distance = forward ? nearEdge - edge : edge - nearEdge;
+        if (distance < 0)
+            continue;
+        LONG start = horizontal ? b.top : b.left, end = horizontal ? b.bottom : b.right;
+        LONG gap = max(start, lo) - min(end, hi);
+        LONG miss = max({0L, 2 * start - lo - hi, lo + hi - 2 * end});
+        Score score{gap >= 0, distance + max(0L, gap), miss, abs(start + end - lo - hi), candidate.id};
+        if (best == focusHit || score < minimum)
+        {
+            best = i;
+            minimum = score;
+        }
+    }
+    return best;
+}
+
+enum class Source
+{
+    Mouse,
+    Keyboard,
+    Pad
+};
+Source source = Source::Mouse;
+void useSource(Source next)
+{
+    if (source == next)
+        return;
+    source = next;
+    if (next == Source::Mouse)
+        focusHit = -1;
+    hover = focusHit;
+    redraw();
+}
+
+// Use measured label widths so optional hints drop out on compact screens.
+// Keep the left part of the footer available for names and scan progress.
+int prompts(int w, int h)
+{
+    if (source == Source::Mouse)
+        return w - 24;
+    bool pad = source == Source::Pad;
+    int x = w - 24;
+    auto hint = [&](const wchar_t *key, const wchar_t *title) {
+        auto measure = [](const wchar_t *str, int font) {
+            SelectObject(dc, fonts[font]);
+            SIZE size{};
+            GetTextExtentPoint32W(dc, str, int(wcslen(str)), &size);
+            return int(size.cx);
+        };
+        int cap = max(26, measure(key, 1) + 14), width = cap + 8 + measure(title, 0);
+        if (x - width < min(272, w / 4))
+            return;
+        x -= width;
+        RECT r{x, h - 38, x + cap, h - 12};
+        C fill = highContrast ? GetSysColor(COLOR_HIGHLIGHT) : hot;
+        C text = highContrast ? GetSysColor(COLOR_HIGHLIGHTTEXT) : accent;
+        box(r, fill);
+        outline(r, highContrast ? ink : muted);
+        label(r, key, text, 1, DT_CENTER);
+        label({r.right + 8, h - 44, x + width + 2, h - 6}, title, ink);
+        x -= 18;
+    };
+    if (busy || reportThread.joinable())
+    {
+        hint(pad ? L"B" : L"Esc", tr(L"Cancel", L"Отмена", L"Cancelar"));
+        return x;
+    }
+    if (!choices.entries.empty())
+    {
+        hint(pad ? L"B" : L"Esc", tr(L"Close", L"Закрыть", L"Cerrar"));
+        hint(pad ? L"A" : L"Enter", tr(L"Choose", L"Выбрать", L"Elegir"));
+        return x;
+    }
+    const Hit *target = focused() ? &hits[focusHit] : nullptr;
+    bool item = target && (target->action == Enter || target->action == Options);
+    bool type = target && target->action == PickType;
+    if (target)
+    {
+        auto title = tr(L"Select", L"Выбрать", L"Elegir");
+        if (type)
+            title = target->id < 0 || target->id == selectedType ? tr(L"Clear", L"Сброс", L"Borrar")
+                                                                 : tr(L"Highlight", L"Выделить", L"Resaltar");
+        else if (target->action == Enter && target->id >= 0 && target->id < int(dataSet->nodes.size()))
+            title = dataSet->nodes[target->id].dir ? tr(L"Open", L"Открыть", L"Abrir")
+                                                   : tr(L"Reveal", L"Показать", L"Mostrar");
+        else if (target->action == Drive)
+            title = tr(L"Scan", L"Сканировать", L"Analizar");
+        hint(pad ? (type ? L"Y" : L"A") : L"Enter", title);
+    }
+    if (page == 0 && current && (pad || typeQuery.empty()))
+        hint(pad ? L"B" : L"Backspace", tr(L"Up", L"Вверх", L"Subir"));
+    else if (pad && page != 0)
+        hint(L"B", tr(L"Back", L"Назад", L"Volver"));
+    if (item)
+        hint(pad ? L"X" : L"Shift+F10", tr(L"Options", L"Опции", L"Opciones"));
+    if (pad && !type && page == 0 && !dataSet->types.empty())
+        hint(L"Y", selectedType >= 0 ? tr(L"Clear", L"Сброс", L"Borrar") : tr(L"Types", L"Типы", L"Tipos"));
+    if (pad && !target)
+        hint(L"View", tr(L"Drives", L"Диски", L"Unidades"));
+    hint(pad ? L"LT RT" : L"F6", tr(L"Pane", L"Панель", L"Panel"));
+    if (pad)
+        hint(L"LB RB", tr(L"Tab", L"Вкладка", L"Pestaña"));
+    return x;
+}
+
+void focusRing(RECT r)
+{
+    if (IsRectEmpty(&r))
+        return;
+    C edge = highContrast ? ink : source == Source::Pad ? mint : accent;
+    int depth = min(4L, min(r.right - r.left, r.bottom - r.top) / 2);
+    for (int i = 0; i < depth; i++)
+    {
+        outline(r, i == 0 || i == 3 ? bg : edge);
+        InflateRect(&r, -1, -1);
+    }
+    if (depth < 2)
+        outline(hits[focusHit].r, ink);
+}
+
 void navigate(Input key, bool pad)
 {
     if (key == Input::None || dragSplit)
         return;
+    useSource(pad ? Source::Pad : Source::Keyboard);
     if (!choices.entries.empty())
     {
         int n = int(choices.entries.size());
@@ -241,7 +385,16 @@ void navigate(Input key, bool pad)
             tv.offset = 0;
         }
         else if (page == 0 && current)
+        {
+            int child = current;
+            bool map = !historyRows.empty() && historyRows.back().fromMap;
             run(Up, 0);
+            SendMessageW(win, WM_PAINT, 0, 0);
+            int index = findTarget(map ? Pane::Map : Pane::List, Enter, child);
+            if (index < 0)
+                index = findTarget(map ? Pane::List : Pane::Map, Enter, child);
+            focusOn(index);
+        }
         else if (page == 0)
             selectedType = -1;
         else if (page == 3 && !filter.empty())
@@ -253,6 +406,14 @@ void navigate(Input key, bool pad)
     }
     if (busy)
         return;
+    if (focused() && paneOf(hits[focusHit]) == Pane::Map &&
+        (key == Input::Left || key == Input::Right || key == Input::Previous || key == Input::Next))
+    {
+        int next = adjacentTile(key);
+        if (next != focusHit)
+            focusOn(next);
+        return;
+    }
     if (key == Input::Previous || key == Input::Next)
     {
         stepFocus(key == Input::Previous ? -1 : 1);
@@ -356,6 +517,15 @@ void navigate(Input key, bool pad)
         int index = findTarget(Pane::Types, PickType, h.id);
         focusOn(index >= 0 ? index : findTarget(Pane::Types));
     }
+    else if (h.action == Enter && paneOf(h) == Pane::Map)
+    {
+        bool folder = dataSet->nodes[h.id].dir;
+        run(h.action, h.id);
+        if (folder)
+            historyRows.back().fromMap = true;
+        SendMessageW(win, WM_PAINT, 0, 0);
+        focusOn(folder ? findTarget(Pane::Map) : findTarget(Pane::Map, Enter, h.id));
+    }
     else
         run(h.action, h.id);
 }
@@ -421,9 +591,12 @@ struct PadEdges
         }
         if (!armed)
             return Input::None;
+        auto direction = [](Input k) {
+            return k == Input::Left || k == Input::Right || k == Input::Previous || k == Input::Next;
+        };
         if (held != key)
         {
-            if (held != Input::None)
+            if (held != Input::None && !(direction(held) && direction(key)))
             {
                 armed = false;
                 return Input::None;
@@ -433,7 +606,8 @@ struct PadEdges
             return key;
         }
         if (now >= next &&
-            (key == Input::Next || key == Input::Previous || key == Input::ScrollUp || key == Input::ScrollDown))
+            (key == Input::Next || key == Input::Previous || key == Input::ScrollUp || key == Input::ScrollDown ||
+             ((key == Input::Left || key == Input::Right) && focused() && paneOf(hits[focusHit]) == Pane::Map)))
         {
             next = now + 105;
             return key;
@@ -476,6 +650,8 @@ void pollController()
     {
         edges = {};
         slot = XUSER_MAX_COUNT;
+        if (source == Source::Pad)
+            useSource(Source::Mouse);
         choices.close();
         return;
     }

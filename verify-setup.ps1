@@ -2,7 +2,7 @@
 # Disposable Windows runner only. Exercise startup, registration, repair and removal.
 $ErrorActionPreference='Stop'
 if($env:GITHUB_ACTIONS -ne 'true' -or $env:STORAGE_RUNNER -ne 'github-hosted'){throw 'Use a GitHub-hosted Windows runner.'}
-$setup="$PSScriptRoot\outputs\WinRust-Storage-0.9.4-Setup-x64.exe"
+$setup="$PSScriptRoot\outputs\WinRust-Storage-0.9.5-Setup-x64.exe"
 $root="$env:LOCALAPPDATA\Programs\Bellum Labs\WinRust Storage"
 $app="$root\winrust-storage.exe"
 $link=Join-Path ([Environment]::GetFolderPath('Programs')) 'WinRust Storage (Bellum Labs).lnk'
@@ -16,7 +16,7 @@ $flags='/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
 foreach($phase in 'install','repair'){
  Invoke-CheckedProgram $setup $flags
  if(!(Test-Path -LiteralPath $link) -or (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne $app){throw 'Start menu target mismatch'}
- if((Get-ItemProperty -LiteralPath $key).DisplayVersion -ne '0.9.4'){throw 'Wrong Installed Apps version'}
+ if((Get-ItemProperty -LiteralPath $key).DisplayVersion -ne '0.9.5'){throw 'Wrong Installed Apps version'}
  if((Get-FileHash $app).Hash -ne (Get-FileHash "$PSScriptRoot\winrust-storage.exe").Hash){throw 'Wrong application bytes'}
  if(!(Test-Path "$root\GUIDE.md")){throw 'Missing guide'}
  Invoke-CheckedProgram $app '--smoke'

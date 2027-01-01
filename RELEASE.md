@@ -1,8 +1,8 @@
-# WinRust Storage 0.9.4
+# WinRust Storage 0.9.5
 
 Unsigned Windows x64 preview • Bellum Labs
 
-This update introduces shared keyboard and controller navigation. See GUIDE.md for the button mapping. Automated tests simulate XInput states and exercise actual window controls. Physical controller and Steam Big Picture validation remain open. The preview includes a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
+Use directional controls to move between neighboring tiles. Contextual prompts follow the keyboard or gamepad, and mouse input restores the standard footer. See GUIDE.md for the button mapping. Automated tests simulate XInput states and exercise actual window controls. Physical controller and Steam Big Picture validation remain open. The preview includes a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
 
 ## Verification
 

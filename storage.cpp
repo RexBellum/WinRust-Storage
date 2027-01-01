@@ -1198,7 +1198,12 @@ void layoutMenu(POINT pt, bool pad = false, int selected = 0)
 }
 
 // Remember the parent node and scroll offset on descent so Up restores the previous row.
-vector<pair<int, int>> historyRows;
+struct Location
+{
+    int folder, offset;
+    bool fromMap = false;
+};
+vector<Location> historyRows;
 
 // On success the clipboard takes ownership of the movable buffer. Free it on failure.
 bool clipboardText(const S &s)
@@ -1327,6 +1332,7 @@ S durationText(U ms)
 
 // Copy the latest published frame, then paint without holding the scanner lock.
 // The unknown number of undiscovered directories makes progress indeterminate.
+bool showingPrompts();
 void drawLive(int w, int h)
 {
     Preview p;
@@ -1402,7 +1408,7 @@ void drawLive(int w, int h)
         label({38, y, split - 110, y + 37}, g.name);
         label({split - 108, y, split - 9, y + 37}, sizeText(g.bytes), mint, 0, DT_RIGHT);
     }
-    label({24, h - 46, w - 24, h - 6},
+    label({24, h - 46, w - (showingPrompts() ? 190 : 24), h - 6},
           p.sorting ? tr(L"Sorting files and calculating folder totals...", L"Сортировка и подсчёт размеров...",
                          L"Ordenando y calculando tamaños...")
                     : p.location,
@@ -1671,7 +1677,7 @@ void paint(int w, int h)
             box({right + 3, y, right + 6, y + thumb}, muted);
         }
     }
-    if (!busy && page == 0 && !d.nodes.empty())
+    if (!showingPrompts() && !busy && page == 0 && !d.nodes.empty())
         footer += tr(L"    /    Right-click map to go back", L"    /    Назад правой кнопкой",
                      L"    /    Clic derecho para volver");
     if (reportThread.joinable())
@@ -1679,6 +1685,8 @@ void paint(int w, int h)
             tr(L"Writing report…  Esc to cancel", L"Запись отчёта…  Esc для отмены", L"Guardando…  Esc para cancelar");
     if (!busy && hover >= 0 && hover < (int)hits.size() && !hits[hover].hint.empty())
         footer = hits[hover].hint;
+    if (showingPrompts())
+        return;
     label({24, h - 44, w - 200, h - 6}, footer, muted);
     if (n)
         label({w - 200, h - 44, w - 24, h - 6},
@@ -1742,9 +1750,9 @@ void run(int act, int id)
         {
             current = d.nodes[current].parent;
             scroll = 0;
-            if (!historyRows.empty() && historyRows.back().first == current)
+            if (!historyRows.empty() && historyRows.back().folder == current)
             {
-                scroll = historyRows.back().second;
+                scroll = historyRows.back().offset;
                 historyRows.pop_back();
             }
             else
@@ -1817,6 +1825,37 @@ void pickExtension(int key)
     redraw();
 }
 #include "navigation.h"
+bool showingPrompts()
+{
+    return source != Source::Mouse;
+}
+void drawNavigation(int w, int h)
+{
+    if (!showingPrompts())
+        return;
+    int end = prompts(w, h);
+    if (busy && !appsBusy)
+        return;
+    S info = status;
+    if (busy)
+        info = tr(L"Reading applications…", L"Чтение приложений…", L"Leyendo aplicaciones…");
+    else if (reportThread.joinable())
+        info = tr(L"Writing report…", L"Запись отчёта…", L"Guardando…");
+    else if (focused())
+    {
+        auto &target = hits[focusHit];
+        if (target.action == Enter)
+        {
+            const auto &node = dataSet->nodes[target.id];
+            info = node.name + L"   /   " + sizeText(node.bytes);
+            if (page == 0 && selectedType >= 0)
+                info += L"   /   " + percent(matchAt(target.id), node.bytes);
+        }
+        else if (!target.hint.empty())
+            info = target.hint;
+    }
+    label({24, h - 44, end - 4, h - 6}, info, muted);
+}
 
 void renderClient(int w, int h)
 {
@@ -1828,19 +1867,18 @@ void renderClient(int w, int h)
     SetViewportExtEx(dc, paintDpi, paintDpi, nullptr);
     Pane original = focused() ? paneOf(hits[focusHit]) : Pane::None;
     int action = focused() ? hits[focusHit].action : -1, id = focused() ? hits[focusHit].id : -1;
+    // Reflow can move the old hit index to another node. Draw one focus ring
+    // after resolving the identity against the fresh hit list.
+    if (original != Pane::None)
+        hover = -1;
     paint(dip(w) + 1, dip(h) + 1);
     if (original != Pane::None)
         focusHit = hover = findTarget(original, action, id);
     else
         focusHit = -1;
-    if (focusHit >= 0 && focusHit < int(hits.size()) && !busy)
-    {
-        auto area = hits[focusHit].r;
-        InflateRect(&area, -1, -1);
-        outline(area, ink);
-        InflateRect(&area, -1, -1);
-        outline(area, bg);
-    }
+    if (focused() && !busy && choices.entries.empty())
+        focusRing(hits[focusHit].r);
+    drawNavigation(dip(w), dip(h));
     choices.draw(dip(w), dip(h));
     RestoreDC(dc, state);
 }
@@ -1854,6 +1892,11 @@ extern "C" bool storage_reload_keys(unsigned);
 #endif
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 {
+    if (win && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
+        useSource(Source::Keyboard);
+    if (win && (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONUP || msg == WM_MOUSEWHEEL) &&
+        choices.entries.empty())
+        useSource(Source::Mouse);
 #ifdef WINRUST_HOST
     if (win && msg >= 0xc000 && storage_reload_keys(msg))
         return 0;
@@ -2198,6 +2241,11 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             return 0;
         }
 #endif
+        if (!busy && w == VK_F6)
+        {
+            switchPane((GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
+            return 0;
+        }
         if (!busy && w == VK_TAB)
         {
             cycleFocus(GetKeyState(VK_SHIFT) & 0x8000 ? -1 : 1);
@@ -2223,8 +2271,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             navigate(Input::Context, false);
             return 0;
         }
-        if (w != VK_SHIFT && w != VK_CONTROL)
-            focusHit = -1;
+        if (w != VK_SHIFT && w != VK_CONTROL && focusHit >= 0)
+            focusHit = hover = -1;
 #ifndef WINRUST_HOST
         if (!busy && w == 'O' && (GetKeyState(VK_CONTROL) & 0x8000))
         {
@@ -2294,8 +2342,11 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             return 0;
         }
 #endif
-        if (!busy && w == VK_BACK && page == 0)
-            run(Up, 0);
+        if (!busy && w == VK_BACK && page == 0 && current)
+        {
+            navigate(Input::Back, false);
+            return 0;
+        }
         if (w == VK_ESCAPE)
         {
             if (busy)
@@ -2318,7 +2369,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
     case WM_CHAR:
         if (GetKeyState(VK_CONTROL) & 0x8000)
             return 0;
-        focusHit = -1;
+        // TranslateMessage also emits WM_CHAR for Tab, Enter and Backspace.
+        // Only accepted search edits should clear navigation focus.
         if (!busy && page == 0 && !dataSet->nodes.empty())
         {
             if (w == 8 && !typeQuery.empty())
@@ -2328,8 +2380,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             else
                 return 0;
             tv.offset = 0;
-            hover = -1;
-            hits.clear();
+            resetInteraction();
             redraw();
             return 0;
         }
@@ -2342,7 +2393,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             else
                 return 0;
             refreshApps();
-            hits.clear();
+            resetInteraction();
             redraw();
         }
         return 0;
@@ -2520,7 +2571,7 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.4  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.5  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
                         CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
@@ -2795,6 +2846,19 @@ extern "C" int storage_main()
         pad.bRightTrigger = 150;
         if (decodePad(pad) != Input::NextPane)
             return 105;
+        // Draw order deliberately disagrees with geometry. The center ray
+        // through the wide tile should land on the middle neighbor.
+        mapArea = {100, 0, 500, 500};
+        hits = {{{110, 10, 200, 180}, Enter, 1}, {{202, 142, 290, 180}, Enter, 2}, {{202, 10, 290, 48}, Enter, 3},
+                {{202, 50, 290, 140}, Enter, 4}, {{10, 10, 90, 90}, Enter, 1},     {{292, 10, 380, 180}, Enter, 5}};
+        focusOn(0);
+        if (adjacentTile(Input::Right) != 3 || adjacentTile(Input::Left) != 0 || adjacentTile(Input::Previous) != 0)
+            return 126;
+        focusOn(3);
+        if (adjacentTile(Input::Previous) != 2 || adjacentTile(Input::Next) != 1 || adjacentTile(Input::Left) != 0 ||
+            adjacentTile(Input::Right) != 5)
+            return 127;
+        resetInteraction();
         auto &d = *dataSet;
         d.nodes = {{L"C:\\", 41, -1, true, {1}}, {L"Folder", 1, 0, true, {2}}, {L"A", 1, 1, false, {}, 0}};
         for (int i = 0; i < 40; i++)
@@ -2821,8 +2885,28 @@ extern "C" int storage_main()
         if (current != 1)
             return 108;
         press(Input::Back);
-        if (current != 0)
+        if (current != 0 || !on(Pane::List) || hits[focusHit].id != 1)
             return 109;
+        SendMessageW(win, WM_KEYDOWN, VK_F6, 0);
+        if (source != Source::Keyboard || !on(Pane::Map))
+            return 122;
+        press(Input::Accept);
+        if (current != 1 || !on(Pane::Map) || source != Source::Pad)
+            return 123;
+        press(Input::Back);
+        if (!on(Pane::Map) || hits[focusHit].id != 1)
+            return 124;
+        for (int key : {VK_RETURN, VK_BACK})
+        {
+            SendMessageW(win, WM_KEYDOWN, key, 0);
+            SendMessageW(win, WM_CHAR, key, 0);
+            draw();
+            if (!on(Pane::Map) || current != (key == VK_RETURN ? 1 : 0))
+                return 132;
+        }
+        SendMessageW(win, WM_MOUSEMOVE, 0, MAKELPARAM(2, 2));
+        if (focused() || showingPrompts())
+            return 125;
         press(Input::Next);
         press(Input::NextPane);
         if (!on(Pane::Map))
@@ -2886,6 +2970,21 @@ extern "C" int storage_main()
                 layout.stacked = mode;
                 layout.tiles = tile;
                 draw();
+                int first = findTarget(Pane::Map, Enter, 1), second = findTarget(Pane::Map, Enter, 2);
+                if (first < 0 || second < 0)
+                    return 128;
+                bool across = hits[first].r.right <= hits[second].r.left;
+                focusOn(first);
+                navigate(across ? Input::Right : Input::Next, true);
+                if (focusHit != second)
+                    return 129;
+                navigate(across ? Input::Right : Input::Next, true);
+                if (focusHit != second)
+                    return 130;
+                SendMessageW(win, WM_KEYDOWN, across ? VK_LEFT : VK_UP, 0);
+                if (focusHit != first)
+                    return 131;
+                useSource(Source::Mouse);
                 RECT cross;
                 if (IntersectRect(&cross, &mapArea, &listArea) || IsRectEmpty(&mapArea) || IsRectEmpty(&listArea))
                     return 10;

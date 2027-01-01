@@ -36,7 +36,7 @@
 - Preserve mouse controls and WinRust shortcuts. Save the input preference per user.
 - Keep the executable size increase below 50 KiB versus 0.9.3. Avoid a Steam dependency.
 
-## 0.9.5 • Spatial navigation and prompts
+## 0.9.5 • Spatial navigation and prompts (implemented)
 
 - Select nearby tiles by direction and geometry in each tiling mode.
 - Add contextual button hints and a clear focus indicator that follows the active input device.

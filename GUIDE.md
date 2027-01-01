@@ -1,4 +1,4 @@
-# WinRust Storage 0.9.4
+# WinRust Storage 0.9.5
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -67,8 +67,8 @@ For a first test, press **View**, choose a fixed drive and press **A** to scan. 
 
 | Controller | Action |
 | --- | --- |
-| D-pad or left stick up / down | Move through controls within a pane, or through menu choices |
-| Left / right or LT / RT | Cycle through toolbar, list, map and file types, skipping empty panes |
+| D-pad or left stick | Move to a neighboring map tile in any direction. In lists and menus use up / down |
+| LT / RT | Cycle through toolbar, list, map and file types, skipping empty panes |
 | Right stick up / down | Scroll three rows in the list or focused file types |
 | A | Activate the focused item. With no focus, first place focus |
 | B | Close the menu, cancel ongoing work, clear a search, go up a folder or return to the map |
@@ -78,6 +78,6 @@ For a first test, press **View**, choose a fixed drive and press **A** to scan. 
 | Left / right stick click | Rescan / switch pane layout |
 | Menu / View | Open layout settings / pick a fixed drive |
 
-Arrow keys use the same navigation. Tab and Shift+Tab still visit individual controls, including row options. Press Enter to activate. Use Shift+F10 for file options. Mouse movement returns focus to the pointer.
+Arrow keys move between nearby tiles and stop at the map edge. When several tiles share a side, movement favors the closest edge aligned with the center of the current tile. Use F6 or Shift+F6 to switch panes. Outside the map, left and right also switch panes. The footer follows your last input device and shows the available actions. Tab and Shift+Tab still visit individual controls, including row options. Press Enter to activate. Use Shift+F10 for file options. Mouse movement returns focus to the pointer.
 
-For Steam Big Picture, add the executable as a non-Steam shortcut and try a gamepad layout that supplies XInput. Avoid also mapping buttons to keyboard shortcuts. Disable **Controller input** if you prefer keyboard emulation. This preview uses sequential tile navigation. Windows dialogs, Explorer and Settings may need a keyboard or pointer. Physical controller and Steam Input testing is still pending.
+For Steam Big Picture, add the executable as a non-Steam shortcut and try a gamepad layout that supplies XInput. Avoid also mapping buttons to keyboard shortcuts. Disable **Controller input** if you prefer keyboard emulation. Windows dialogs, Explorer and Settings may need a keyboard or pointer. Physical controller and Steam Input testing is still pending.
