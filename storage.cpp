@@ -1127,6 +1127,7 @@ void moveSplit(POINT p)
 // Offer independent choices for pane placement and the direction of treemap splits.
 bool controllerEnabled = true;
 void watchController(bool active);
+const wchar_t *controllerLabel();
 void showChoices(HMENU menu, int target);
 void layoutMenu(POINT pt, bool pad = false, int selected = 0)
 {
@@ -1143,7 +1144,7 @@ void layoutMenu(POINT pt, bool pad = false, int selected = 0)
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, 6, tr(L"Reset layout", L"Сбросить вид", L"Restablecer vista"));
     option(7, tr(L"Batch NTFS reads", L"Пакетное чтение NTFS", L"Lectura NTFS por lotes"), preferBatches);
-    option(8, tr(L"Controller input", L"Геймпад", L"Control por mando"), controllerEnabled);
+    option(8, controllerLabel(), controllerEnabled);
     addPreferences(menu);
     if (pad)
     {
@@ -1981,6 +1982,14 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
+    case WM_INPUT_DEVICE_CHANGE:
+        if (w == GIDC_REMOVAL)
+            sonyReader.removed(reinterpret_cast<HANDLE>(l));
+        return 0;
+    case WM_INPUT:
+        if (GET_RAWINPUT_CODE_WPARAM(w) == RIM_INPUT)
+            sonyReader.read(reinterpret_cast<HRAWINPUT>(l));
+        return DefWindowProcW(hwnd, msg, w, l);
     case WM_DEVICECHANGE:
         drivesUntil = 0;
         redraw();
@@ -2571,8 +2580,8 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.5  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
-                        CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.5.1  •  Bellum Labs", WS_OVERLAPPEDWINDOW,
+                        CW_USEDEFAULT, CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
         return 3;
@@ -2826,6 +2835,63 @@ extern "C" int storage_main()
     if (argc == 2 && S(args[1]) == L"--controller-test")
     {
         testingUI = true;
+        // Sony reports use distinct button offsets for USB, simple Bluetooth
+        // and enhanced Bluetooth. Include Windows' padded simple reports.
+        for (int mode = 0; mode < 4; mode++)
+        {
+            BYTE report[78]{};
+            size_t length = mode == 0 ? 64 : mode == 1 ? 10 : 78;
+            report[0] = mode == 3 ? 0x31 : 1;
+            BYTE *axes = report + (mode == 3 ? 2 : 1);
+            fill_n(axes, 4, BYTE(128));
+            bool simple = mode == 1 || mode == 2;
+            BYTE *buttons = axes + (simple ? 4 : 7);
+            BYTE *triggers = axes + (simple ? 7 : 4);
+            Input key;
+            auto expect = [&](Input expected) { return decodeDualSense(report, length, key) && key == expected; };
+            buttons[0] = 8;
+            if (!expect(Input::None))
+                return 140;
+            for (auto [bits, expected] : {pair{0, Input::Previous}, pair{2, Input::Right}, pair{4, Input::Next},
+                                          pair{6, Input::Left}, pair{0x18, Input::Context}, pair{0x28, Input::Accept},
+                                          pair{0x48, Input::Back}, pair{0x88, Input::Highlight}})
+            {
+                buttons[0] = BYTE(bits);
+                if (!expect(expected))
+                    return 141;
+            }
+            buttons[0] = 8;
+            for (auto [bits, expected] : {pair{1, Input::PrevTab}, pair{2, Input::NextTab}, pair{16, Input::Drives},
+                                          pair{32, Input::Menu}, pair{64, Input::Rescan}, pair{128, Input::Layout}})
+            {
+                buttons[1] = BYTE(bits);
+                if (!expect(expected))
+                    return 142;
+            }
+            buttons[1] = 0;
+            triggers[0] = 255;
+            if (!expect(Input::PrevPane))
+                return 143;
+            triggers[0] = 0;
+            triggers[1] = 255;
+            if (!expect(Input::NextPane))
+                return 144;
+            triggers[1] = 0;
+            axes[1] = 0;
+            if (!expect(Input::Previous))
+                return 145;
+            axes[1] = 128;
+            axes[3] = 255;
+            if (!expect(Input::ScrollDown))
+                return 146;
+            buttons[0] = 15;
+            if (decodeDualSense(report, length, key) || decodeDualSense(report, 9, key))
+                return 147;
+            report[0] = 0xff;
+            buttons[0] = 8;
+            if (decodeDualSense(report, length, key))
+                return 148;
+        }
         PadEdges sample;
         XINPUT_GAMEPAD pad{};
         pad.wButtons = XINPUT_GAMEPAD_A;
@@ -2949,6 +3015,14 @@ extern "C" int storage_main()
         press(Input::Back);
         if (!choices.entries.empty())
             return 120;
+        // One physical press may also arrive from a virtual XInput controller.
+        dispatchPad(Input::NextTab, true, 1000);
+        dispatchPad(Input::NextTab, false, 1030);
+        if (page != 1 || !sonyPrompts)
+            return 149;
+        dispatchPad(Input::PrevTab, false, 1350);
+        if (page != 0 || sonyPrompts)
+            return 150;
         busy = true;
         stopScan = false;
         navigate(Input::NextTab, true);

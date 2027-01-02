@@ -1,4 +1,4 @@
-# WinRust Storage 0.9.5
+# WinRust Storage 0.9.5.1
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -61,9 +61,9 @@ Choose the MIT License or Apache License 2.0. See LICENSE-MIT and LICENSE-APACHE
 
 ## Keyboard and controller navigation
 
-In **Layout → Controller input**, turn XInput on or off for this Windows account. It starts enabled. Storage checks for the first connected XInput controller while focused. Release held controls after connecting or switching back to the window. Steam is optional.
+In **Layout → Controller input**, turn controller input on or off for this Windows account. It starts enabled. Storage checks for a native DualSense or DualSense Edge and the first connected XInput controller while focused. Release held controls after connecting or switching back to the window. Steam is optional.
 
-For a first test, press **View**, choose a fixed drive and press **A** to scan. Once the scan finishes, press **Down** to focus the first row. Press the right trigger twice to reach the file types if the map has tiles. Choose an extension and press **Y**. Press **Y** again to clear it.
+On an XInput controller, press **View**, choose a fixed drive and press **A** to scan. Once the scan finishes, press **Down** to focus the first row. Press the right trigger twice to reach the file types if the map has tiles. Choose an extension and press **Y**. Press **Y** again to clear it.
 
 | Controller | Action |
 | --- | --- |
@@ -81,3 +81,21 @@ For a first test, press **View**, choose a fixed drive and press **A** to scan. 
 Arrow keys move between nearby tiles and stop at the map edge. When several tiles share a side, movement favors the closest edge aligned with the center of the current tile. Use F6 or Shift+F6 to switch panes. Outside the map, left and right also switch panes. The footer follows your last input device and shows the available actions. Tab and Shift+Tab still visit individual controls, including row options. Press Enter to activate. Use Shift+F10 for file options. Mouse movement returns focus to the pointer.
 
 For Steam Big Picture, add the executable as a non-Steam shortcut and try a gamepad layout that supplies XInput. Avoid also mapping buttons to keyboard shortcuts. Disable **Controller input** if you prefer keyboard emulation. Windows dialogs, Explorer and Settings may need a keyboard or pointer. Physical controller and Steam Input testing is still pending.
+
+## DualSense connection check
+
+1. Start the standalone app with the controller paired over Bluetooth or connected by a data-capable USB cable. Keep the window in front and release the controls briefly.
+2. Press **Options**. If Layout opens, the app is receiving button input. **Create** opens the fixed-drive list. Neither test starts a scan.
+3. If nothing happens, use the mouse to open **Layout**. Make sure **Controller input** is checked. The label includes **(DualSense)** when a valid Sony report arrived within the last three seconds. Close the menu before pressing buttons again.
+4. To isolate a mapping conflict, try launching directly outside Steam without a controller remapper. A virtual Xbox controller can produce Xbox prompts. If input is still absent, check the controller in Windows with `joy.cpl` and try USB. When reporting a problem, include your connection type and whether the DualSense label appeared.
+
+| DualSense | XInput equivalent |
+| --- | --- |
+| Cross / Circle | A / B |
+| Square / Triangle | X / Y |
+| Create / Options | View / Menu |
+| L1 / R1 | LB / RB |
+| L2 / R2 | LT / RT |
+| L3 / R3 | Left / right stick click |
+
+The app uses Windows Raw Input only while focused and does not change controller lighting, haptics, pairing or drivers.

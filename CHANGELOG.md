@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5.1 • DualSense hotfix
+
+- Added direct controller input for Sony DualSense and DualSense Edge gamepad collections over USB and Bluetooth.
+- Display PlayStation button names, indicate recent Sony input in Layout and suppress overlapping XInput events from remappers.
+- Added simulated report tests for USB, compact and padded Bluetooth, enhanced Bluetooth and invalid packets.
+
 ## 0.9.5 • Spatial navigation
 
 - Navigate visible tiles by direction with the arrow keys, D-pad or left stick. Use F6 and Shift+F6 or the triggers to change panes.

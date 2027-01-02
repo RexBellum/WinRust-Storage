@@ -16,7 +16,7 @@ try{
  $p=Start-Process -FilePath $exe -ArgumentList $test -PassThru -Wait -WindowStyle Hidden
  if($p.ExitCode -ne 0){throw "$test failed with $($p.ExitCode)"}
  }
- if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.5'){throw 'Missing plugin resources'}
+ if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.5.1'){throw 'Missing plugin resources'}
  Write-Output 'Wrapper checks passed'
  # The installer test targets also compile the launcher before its payload exists.
  $previous=$env:WINRUST_STUB_PAYLOAD

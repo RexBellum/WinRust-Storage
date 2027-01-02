@@ -11,7 +11,7 @@ $dirty=git -C $root status --porcelain
 if($LASTEXITCODE -or $dirty){throw 'Use a clean checkout.'}
 $dst=Join-Path $root 'plugins\winrust-storage'
 if(Test-Path -LiteralPath $dst){throw 'Storage directory already exists.'}
-$files='Cargo.toml','main.rs','build.rs','storage.cpp','treemap.h','navigation.h','appearance.h','reports.h','duplicates.h','enumeration.h','storage.ico','storage.rc','LICENSE','LICENSE-MIT','LICENSE-APACHE','WinRust-MIT.txt'
+$files='Cargo.toml','main.rs','build.rs','storage.cpp','treemap.h','navigation.h','dualsense.h','appearance.h','reports.h','duplicates.h','enumeration.h','storage.ico','storage.rc','LICENSE','LICENSE-MIT','LICENSE-APACHE','WinRust-MIT.txt'
 foreach($file in $files){[void](Get-Item -LiteralPath (Join-Path $PSScriptRoot $file))}
 if($PatchOut){
  $PatchOut=[IO.Path]::GetFullPath($PatchOut)

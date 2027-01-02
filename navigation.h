@@ -244,6 +244,7 @@ enum class Source
     Pad
 };
 Source source = Source::Mouse;
+bool sonyPrompts = false;
 void useSource(Source next)
 {
     if (source == next)
@@ -264,6 +265,24 @@ int prompts(int w, int h)
     bool pad = source == Source::Pad;
     int x = w - 24;
     auto hint = [&](const wchar_t *key, const wchar_t *title) {
+        if (pad && sonyPrompts)
+        {
+            // Labels use words so they remain legible without a symbol font.
+            if (!wcscmp(key, L"A"))
+                key = L"Cross";
+            else if (!wcscmp(key, L"B"))
+                key = L"Circle";
+            else if (!wcscmp(key, L"X"))
+                key = L"Square";
+            else if (!wcscmp(key, L"Y"))
+                key = L"Triangle";
+            else if (!wcscmp(key, L"View"))
+                key = L"Create";
+            else if (!wcscmp(key, L"LT RT"))
+                key = L"L2 R2";
+            else if (!wcscmp(key, L"LB RB"))
+                key = L"L1 R1";
+        }
         auto measure = [](const wchar_t *str, int font) {
             SelectObject(dc, fonts[font]);
             SIZE size{};
@@ -615,10 +634,13 @@ struct PadEdges
         return Input::None;
     }
 } edges;
+#include "dualsense.h"
 constexpr UINT_PTR padTimer = 3;
 DWORD slot = XUSER_MAX_COUNT;
 void watchController(bool active)
 {
+    sonyReader.watch(active && controllerEnabled && !testingUI);
+    padOwnerUntil = 0;
     KillTimer(win, padTimer);
     slot = XUSER_MAX_COUNT;
     edges = {};
@@ -627,8 +649,7 @@ void watchController(bool active)
 }
 void pollController()
 {
-    if (!controllerEnabled || GetFocus() != win || GetForegroundWindow() != win || !IsWindowEnabled(win) ||
-        IsIconic(win) || dragSplit)
+    if (!canReadPad())
     {
         edges = {};
         return;
@@ -650,10 +671,14 @@ void pollController()
     {
         edges = {};
         slot = XUSER_MAX_COUNT;
-        if (source == Source::Pad)
+        if (!sonyPrompts && source == Source::Pad)
+        {
             useSource(Source::Mouse);
-        choices.close();
+            choices.close();
+            padOwnerUntil = 0;
+        }
         return;
     }
-    navigate(edges.feed(decodePad(state.Gamepad), GetTickCount64()), true);
+    U now = GetTickCount64();
+    dispatchPad(edges.feed(decodePad(state.Gamepad), now), false, now);
 }

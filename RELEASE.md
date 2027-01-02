@@ -1,8 +1,8 @@
-# WinRust Storage 0.9.5
+# WinRust Storage 0.9.5.1
 
 Unsigned Windows x64 preview • Bellum Labs
 
-Use directional controls to move between neighboring tiles. Contextual prompts follow the keyboard or gamepad, and mouse input restores the standard footer. See GUIDE.md for the button mapping. Automated tests simulate XInput states and exercise actual window controls. Physical controller and Steam Big Picture validation remain open. The preview includes a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
+DualSense controllers can now use Windows Raw Input. Press Options in the focused window to check input. Contextual prompts follow the keyboard or gamepad, and mouse input restores the standard footer. See GUIDE.md for the button mapping. Automated tests simulate Sony HID reports and XInput states and exercise actual window controls. Physical controller and Steam Big Picture validation remain open. The preview includes a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
 
 ## Verification
 
