@@ -1,114 +1,71 @@
-name: Windows x64
-on: [push, pull_request, workflow_dispatch]
+name: Release verified Storage preview
+on: push
 permissions:
   contents: read
 jobs:
-  native:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event.before == '59c1e0603684609dc915e2abccb83aed94c05604c02c84ee14e6187c9c56f217'
     runs-on: windows-2022
-    timeout-minutes: 15
-    steps:
-      - name: Fetch triggering commit with the repository object format
-        shell: pwsh
-        run: |
-          $format = if ($env:GITHUB_SHA.Length -eq 64) { 'sha256' } else { 'sha1' }
-          git init --object-format=$format .
-          if ($LASTEXITCODE) { exit 1 }
-          git remote add origin "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
-          if ($LASTEXITCODE) { exit 1 }
-          git fetch --no-tags --depth=1 origin $env:GITHUB_SHA
-          if ($LASTEXITCODE) { exit 1 }
-          git checkout --detach FETCH_HEAD
-          if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { exit 1 }
-      - name: Build with MSVC
-        shell: cmd
-        run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          if errorlevel 1 exit /b 1
-          call build.cmd
-      - name: Run tests and verify local packages
-        shell: pwsh
-        run: |
-          .\test.ps1
-          .\regression.ps1
-          .\package.ps1
-      - name: Build and exercise the per-user installer
-        shell: pwsh
-        env:
-          STORAGE_RUNNER: ${{ runner.environment }}
-        run: |
-          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
-            choco install innosetup --yes --no-progress
-            if ($LASTEXITCODE) { exit 1 }
-          }
-          .\build-setup.ps1
-          .\verify-setup.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: storage-standalone
-          if-no-files-found: error
-          retention-days: 7
-          path: |
-            winrust-storage.exe
-            outputs/WinRust-Storage-0.9.6-Portable.zip
-            outputs/WinRust-Storage-0.9.6-Developer.zip
-            outputs/WinRust-Storage-0.9.6-Setup-x64.exe
-  integration:
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
     env:
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"
-      CARGO_PROFILE_RELEASE_LTO: "false"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-    runs-on: windows-2022
-    timeout-minutes: 40
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERIFIED: 87b55dfe8252092ab82a430c269ecbe50dab90eec4e6618ffb400960076db543
+      RUN_ID: "53229676254"
     steps:
-      - name: Fetch triggering commit with the repository object format
+      - name: Require the successful run of the exact tested commit
         shell: pwsh
         run: |
-          $format = if ($env:GITHUB_SHA.Length -eq 64) { 'sha256' } else { 'sha1' }
-          git init --object-format=$format .
-          if ($LASTEXITCODE) { exit 1 }
-          git remote add origin "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
-          if ($LASTEXITCODE) { exit 1 }
-          git fetch --no-tags --depth=1 origin $env:GITHUB_SHA
-          if ($LASTEXITCODE) { exit 1 }
-          git checkout --detach FETCH_HEAD
-          if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { exit 1 }
-      - name: Compile Storage and validate host integration
+          $ErrorActionPreference='Stop'
+          $run=gh api "repos/$env:GH_REPO/actions/runs/$env:RUN_ID"|ConvertFrom-Json
+          if($LASTEXITCODE -or $run.head_sha -ne $env:VERIFIED -or $run.conclusion -ne 'success' -or $run.event -ne 'push' -or $run.head_branch -ne 'milestone/0.9.6'){throw 'Wrong candidate'}
+          gh run download $env:RUN_ID -n storage-standalone -D candidate
+          if($LASTEXITCODE){throw 'Standalone download failed'}
+          gh run download $env:RUN_ID -n storage-activation -D candidate
+          if($LASTEXITCODE){throw 'Patch download failed'}
+      - name: Publish the unsigned preview with the reviewed integration source
         shell: pwsh
         run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          if ($LASTEXITCODE) { exit 1 }
-          $env:RUSTUP_TOOLCHAIN = 'stable'
-          cargo build --release
-          if ($LASTEXITCODE) { exit 1 }
-          $hostRoot = "$env:RUNNER_TEMP\winrust"
-          git init $hostRoot
-          git -C $hostRoot fetch --depth 1 https://github.com/HuhDept/WinRust.git bf4b412ec7bbc18fe053818cda26f765a281c5ea
-          if ($LASTEXITCODE) { exit 1 }
-          git -C $hostRoot checkout --detach FETCH_HEAD
-          if ($LASTEXITCODE) { exit 1 }
-          .\integrate.ps1 -Checkout $hostRoot -PatchOut "$pwd\WinRust-Storage-0.9.6.patch"
-          git -C $hostRoot worktree add --detach "$env:RUNNER_TEMP\replay" HEAD
-          if ($LASTEXITCODE) { exit 1 }
-          git -C "$env:RUNNER_TEMP\replay" apply --check "$pwd\WinRust-Storage-0.9.6.patch"
-          if ($LASTEXITCODE) { exit 1 }
-          .\verify-plugin.ps1 -Checkout $hostRoot
-      - name: Build the full WinRust launcher on an isolated runner
-        shell: pwsh
-        run: |
-          $env:RUSTUP_TOOLCHAIN = 'stable'
-          $env:CARGO_PROFILE_RELEASE_LTO = 'false'
-          $env:CARGO_PROFILE_RELEASE_OPT_LEVEL = '0'
-          $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
-          & "$env:RUNNER_TEMP\winrust\scripts\build-all.ps1"
-          if ($LASTEXITCODE) { exit 1 }
-      - name: Verify explicit selection, installation, update and removal
-        shell: pwsh
-        env:
-          STORAGE_RUNNER: ${{ runner.environment }}
-        run: .\verify-host.ps1 -Checkout "$env:RUNNER_TEMP\winrust"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: storage-activation
-          if-no-files-found: error
-          retention-days: 7
-          path: WinRust-Storage-0.9.6.patch
+          $ErrorActionPreference='Stop'
+          Set-Location candidate
+          $base='WinRust-Storage-0.9.6'
+          $tag='v0.9.6'
+          $names=@('winrust-storage.exe',"$base-Setup-x64.exe","$base-Portable.zip","$base-Developer.zip","$base.patch")
+          foreach($name in $names){
+            $found=@(Get-ChildItem -Recurse -File -Filter $name)
+            if($found.Count -ne 1 -or !$found[0].Length){throw "Missing or ambiguous $name"}
+            if($found[0].DirectoryName -ne $pwd.Path){Copy-Item -LiteralPath $found[0].FullName -Destination $pwd.Path}
+          }
+          Expand-Archive "$base-Portable.zip" portable
+          if((Get-FileHash winrust-storage.exe).Hash -ne (Get-FileHash portable/winrust-storage.exe).Hash){throw 'Portable mismatch'}
+          if((Get-Item winrust-storage.exe).VersionInfo.ProductVersion -ne '0.9.6'){throw 'Version mismatch'}
+          foreach($required in 'plugins/winrust-storage/storage.ico','plugins/winrust-storage/storage.cpp','plugins/winrust-storage/treemap.h','plugins/winrust-storage/navigation.h','plugins/winrust-storage/dualsense.h','plugins/winrust-storage/display.h','src/update/release_targets.rs','src/main.rs'){
+            if(!(Select-String -SimpleMatch -Quiet -Path "$base.patch" -Pattern $required)){throw "Missing $required"}
+          }
+          $names|ForEach-Object { (Get-FileHash $_).Hash.ToLowerInvariant()+'  '+$_ }|Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+          $names+='SHA256SUMS.txt'
+          $notes=@'
+          **Independent, unsigned Windows x64 preview.** For a per-user installation choose **WinRust-Storage-0.9.6-Setup-x64.exe**. You can also run **winrust-storage.exe** directly or extract the portable ZIP. Windows may display an unknown-publisher warning.
+
+          **Fullscreen and handheld display.** Press F11 or select Fullscreen on the toolbar to fill the current monitor. Toggle back to restore your desktop window. Use Layout, PlayStation Options or Xbox Menu to change the display during a scan.
+
+          Pick Desktop (100%), Handheld (125%) or Large (150%). Each mode remembers its own scale. Small screens limit the effective size to keep controls accessible. [1280×800 preview at 125%](https://github.com/RexBellum/WinRust-Storage/blob/v0.9.6/docs/handheld.png).
+
+          The automated tests simulate controller input. Physical handhelds, mixed-DPI setups and Steam Big Picture still need hands-on validation. Windows dialogs may need a keyboard or mouse.
+
+          **For WinRust maintainers** the .patch asset includes the crate, resources, launcher registration, updater, file manager and shortcut changes for HuhDept/WinRust commit bf4b412ec7bbc18fe053818cda26f765a281c5ea. The developer ZIP includes the source and build tools. [Read the integration guide](https://github.com/RexBellum/WinRust-Storage/blob/v0.9.6/docs/INTEGRATION.md).
+
+          No modified WinRust launcher is distributed. The separate component requires upstream review and a new WinRust build. This preview leaves the existing WinRust Disk tool in place.
+          '@
+          gh release create $tag @names --target $env:VERIFIED --prerelease --latest=false --title 'WinRust Storage 0.9.6 — Fullscreen and handheld display' --notes $notes
+          if($LASTEXITCODE){throw 'Release creation failed'}
+          gh release download $tag --dir verified
+          if($LASTEXITCODE){throw 'Verification download failed'}
+          foreach($name in $names){
+            if((Get-FileHash $name).Hash -ne (Get-FileHash "verified/$name").Hash){throw "Mismatch $name"}
+            Write-Output "Verified $name"
+          }
