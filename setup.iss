@@ -1,6 +1,6 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 ; Independent current-user installation. The upstream installer owns a different path.
-#define AppVersion "0.9.5.2"
+#define AppVersion "0.9.6"
 [Setup]
 AppId=BellumLabs.WinRustStorage
 AppName=WinRust Storage
@@ -8,7 +8,7 @@ AppVersion={#AppVersion}
 AppPublisher=Bellum Labs
 AppPublisherURL=https://github.com/RexBellum/WinRust-Storage
 AppSupportURL=https://github.com/RexBellum/WinRust-Storage/issues
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
 VersionInfoCompany=Bellum Labs
 DefaultDirName={localappdata}\Programs\Bellum Labs\WinRust Storage
 DisableDirPage=yes

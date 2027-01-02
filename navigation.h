@@ -588,6 +588,9 @@ int prompts(int w, int h)
             title = tr(L"Rescan", L"Обновить", L"Repetir");
         else if (target->action == Export)
             title = tr(L"Export", L"Экспорт", L"Exportar");
+        else if (target->action == FullView)
+            title = displayPrefs.fullscreen ? tr(L"Windowed", L"В окно", L"Ventana")
+                                            : tr(L"Fullscreen", L"На весь экран", L"Ampliar");
         else if (target->action == Drive)
             title = tr(L"Scan", L"Сканировать", L"Analizar");
         hint(pad ? (type ? L"Y" : L"A") : L"Enter", title);
@@ -686,6 +689,11 @@ void navigate(Input key, bool pad)
         redraw();
         return;
     }
+    if (key == Input::Menu)
+    {
+        layoutMenu({}, true);
+        return;
+    }
     if (busy)
         return;
     if (key == Input::Left || key == Input::Right || key == Input::Next || key == Input::Previous)
@@ -731,11 +739,7 @@ void navigate(Input key, bool pad)
         redraw();
         return;
     }
-    if (key == Input::Menu)
-    {
-        layoutMenu({}, true);
-        return;
-    }
+
     if (key == Input::Drives)
     {
         HMENU menu = CreatePopupMenu();

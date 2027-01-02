@@ -1,8 +1,8 @@
-# WinRust Storage 0.9.5.2
+# WinRust Storage 0.9.6
 
 Unsigned Windows x64 preview • Bellum Labs
 
-Press Up in a fresh window, then move across the drive letters with Left and Right. Cross or A starts the scan. Controller mode now filters small pointer movements and draws PlayStation or Xbox button prompts. Contextual prompts follow the keyboard or gamepad, and mouse input restores the standard footer. See GUIDE.md for the button mapping. Automated tests simulate Sony HID reports and XInput states and exercise actual window controls. Physical controller and Steam Big Picture validation remain open. The preview includes a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
+Press F11 to toggle fullscreen on the current monitor. Windowed and fullscreen views remember separate sizes. See GUIDE.md for controller shortcuts. Automated tests cover window restoration, simulated controller input and changes during scans. Physical handhelds, mixed-DPI monitors and Steam Big Picture still need hands-on validation. The preview includes a per-user setup with Start menu and Installed Apps registration. The standalone and portable editions work independently. The maintainer patch adds a separate, opt-in Storage component to a pinned WinRust checkout. This release does not distribute a modified WinRust launcher.
 
 ## Verification
 

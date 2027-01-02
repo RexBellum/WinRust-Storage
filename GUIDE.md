@@ -1,4 +1,4 @@
-# WinRust Storage 0.9.5.2
+# WinRust Storage 0.9.6
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -10,6 +10,12 @@ Choose Setup for a per-user installation, or extract the ZIP and open winrust-st
 2. Select an extension in File types. The brighter lower section shows its share of each block. The rest keeps a dimmer version of the folder color. High contrast uses the system highlight. Click it again to clear. After scanning, type to find extensions and press Enter to select.
 3. Click a folder to enter. Right-click the map or press Backspace to return. Ctrl-click a block or right-click a row for options. Clicking a file reveals it in Explorer.
 4. Use Layout to stack the panes or place them side by side. Drag the divider. Automatic tiles, horizontal strips and vertical strips are available.
+
+## Fullscreen and display size
+
+Use **F11** or the toolbar button to fill the current monitor. Press F11 again to restore the previous desktop window. On a controller, open **Options** (PlayStation) or **Menu** (Xbox) and choose the display setting. Display changes are also available during a scan.
+
+Choose **Desktop (100%)**, **Handheld (125%)** or **Large (150%)** in Layout. **Ctrl + Plus** and **Ctrl + Minus** step through sizes. **Ctrl + 0** resets the current mode to 100%. The app remembers the last mode and saves separate sizes for windowed and fullscreen use. On small screens it limits the scale to keep controls accessible. Try 125% first on a 1280×800 display.
 
 ## Keyboard
 

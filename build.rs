@@ -5,6 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed=treemap.h");
     println!("cargo:rerun-if-changed=navigation.h");
     println!("cargo:rerun-if-changed=dualsense.h");
+    println!("cargo:rerun-if-changed=display.h");
 
     println!("cargo:rerun-if-changed=appearance.h");
     println!("cargo:rerun-if-changed=reports.h");

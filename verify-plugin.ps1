@@ -12,11 +12,11 @@ try{
  cargo build --release --locked -p winrust-storage
  if($LASTEXITCODE){throw 'Cargo build failed'}
  $exe=Join-Path $root 'target\release\winrust-storage.exe'
- foreach($test in '--smoke','--navigation-test','--controller-test','--display-test','--appearance-test'){
+ foreach($test in '--smoke','--navigation-test','--controller-test','--display-test','--fullscreen-test','--appearance-test'){
  $p=Start-Process -FilePath $exe -ArgumentList $test -PassThru -Wait -WindowStyle Hidden
  if($p.ExitCode -ne 0){throw "$test failed with $($p.ExitCode)"}
  }
- if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.5.2'){throw 'Missing plugin resources'}
+ if((Get-Item $exe).VersionInfo.ProductVersion -ne '0.9.6'){throw 'Missing plugin resources'}
  Write-Output 'Wrapper checks passed'
  # The installer test targets also compile the launcher before its payload exists.
  $previous=$env:WINRUST_STUB_PAYLOAD

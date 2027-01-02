@@ -6,7 +6,7 @@ $child=New-Item -ItemType Directory -Path "$fixture\nested" -Force
 [IO.File]::WriteAllText("$fixture\one.bin","123456789")
 [IO.File]::WriteAllText("$fixture\nested\two.tmp","1234")
 [IO.File]::WriteAllText("$fixture\nested\three.BIN","12")
-foreach ($test in @(("--test "+[char]34+$fixture+[char]34),("--types-test "+[char]34+$fixture+[char]34),"--smoke","--navigation-test","--controller-test","--display-test","--appearance-test",("--copies-test "+[char]34+$fixture+[char]34),("--report-test "+[char]34+$fixture+[char]34))) {
+foreach ($test in @(("--test "+[char]34+$fixture+[char]34),("--types-test "+[char]34+$fixture+[char]34),"--smoke","--navigation-test","--controller-test","--display-test","--fullscreen-test","--appearance-test",("--copies-test "+[char]34+$fixture+[char]34),("--report-test "+[char]34+$fixture+[char]34))) {
  $p=Start-Process "$PSScriptRoot\winrust-storage.exe" -ArgumentList $test -PassThru -WindowStyle Hidden -Wait
  Write-Output "$test exit $($p.ExitCode)"
  if($p.ExitCode -ne 0){throw "Failed"}

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.6 • Fullscreen and handheld display
+
+- Toggle fullscreen with F11, the toolbar or a controller and return to the previous desktop window.
+- Save separate windowed and fullscreen sizes. Keep controls within reach on compact displays.
+- Keep display settings available during scans and preserve row focus as the layout changes.
+- Exercise window restoration, scaling and active scans in standalone and integration tests.
+
 ## 0.9.5.2 • Controller navigation fixes
 
 - Move across toolbar controls in screen order and between rows vertically. Map movement no longer jumps diagonally at edges.

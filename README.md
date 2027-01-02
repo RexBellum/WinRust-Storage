@@ -2,15 +2,15 @@
 
 [![Windows x64 build and tests](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml/badge.svg)](https://github.com/RexBellum/WinRust-Storage/actions/workflows/windows.yml)
 
-**Bellum Labs · Windows x64 · 0.9.5.2 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
+**Bellum Labs · Windows x64 · 0.9.6 · [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE)**
 
 Find the folders consuming your disk space, then see what kinds of files are inside them. WinRust Storage combines a live treemap, a size-ranked folder list and a searchable file-type panel in one native Windows window.
 
 ## Download for Windows x64
 
-**[Install for my account](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.5.2/WinRust-Storage-0.9.5.2-Setup-x64.exe)** · **[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.5.2/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.5.2/WinRust-Storage-0.9.5.2-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.5.2/SHA256SUMS.txt)
+**[Install for my account](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.6/WinRust-Storage-0.9.6-Setup-x64.exe)** · **[Download winrust-storage.exe](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.6/winrust-storage.exe)** · [Portable ZIP with guide and licenses](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.6/WinRust-Storage-0.9.6-Portable.zip) · [SHA-256 checksums](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.6/SHA256SUMS.txt)
 
-[0.9.5.2](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.5.2) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Setup adds a per-user Start menu shortcut and an Installed Apps entry. For portable use, run the bare executable or extract the ZIP. All three options run independently of WinRust.
+[0.9.6](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.6) is an **unsigned prerelease**. Windows may display an unknown-publisher warning. Setup adds a per-user Start menu shortcut and an Installed Apps entry. For portable use, run the bare executable or extract the ZIP. All three options run independently of WinRust.
 
 **Try this first.** Scan a project folder and select `.zip` in **File types**. If archives account for 3 GiB of a 12 GiB folder, the bottom quarter lights up in the folder’s color and the rest dims. High contrast uses the system highlight. The block keeps its original size. Open the folder to see which subfolders contain those archives. Right-click the map to go back.
 
@@ -28,7 +28,7 @@ Find the folders consuming your disk space, then see what kinds of files are ins
 
 The standalone executable is an independent C++20 and Win32 application. It works alongside Explorer or [WinRust](https://github.com/HuhDept/WinRust) without changing the desktop shell. The [integration guide](docs/INTEGRATION.md) covers the proposed WinRust-managed edition, pinned to upstream commit `bf4b412ec7`. Approval and upstream release are pending.
 
-The [0.9.5.2 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.5.2) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
+The [0.9.6 downloads](https://github.com/RexBellum/WinRust-Storage/releases/tag/v0.9.6) are for testing. Routine CI runs verify local packages without publishing new releases. See [RELEASE.md](RELEASE.md) for test results and remaining release checks.
 
 ## Build and run
 
@@ -96,6 +96,14 @@ Each group has a number. Click a row to reveal its location in Explorer. Three i
 
 After **Check duplicates** finishes, press **Ctrl+E** on the **Duplicates** tab. The CSV and JSON reports contain only verified matches. Each row includes a group number, a path relative to the scan root, an extension and a logical byte count. JSON includes group totals, extra logical bytes, hard-link aliases and skipped reads. Group numbers apply to one comparison. Review filenames before sharing. Disk map exports still cover every scanned file under the visible folder.
 
+## Fullscreen and display size
+
+Use **F11** or the toolbar button to fill the current monitor. Press F11 again to restore the previous desktop window. On a controller, open **Options** (PlayStation) or **Menu** (Xbox) and choose the display setting. Display changes are also available during a scan.
+
+Choose **Desktop (100%)**, **Handheld (125%)** or **Large (150%)** in Layout. **Ctrl + Plus** and **Ctrl + Minus** step through sizes. **Ctrl + 0** resets the current mode to 100%. The app remembers the last mode and saves separate sizes for windowed and fullscreen use. On small screens it limits the scale to keep controls accessible. Try 125% first on a 1280×800 display.
+
+![Fullscreen at 125% with DualSense prompts and sample data](docs/handheld.png)
+
 ## Controller support
 
 **Quick scan with a controller.** From a fresh window, press **Up** to focus a drive, move **Left / Right** across the drive letters, then press **Cross** or **A** to scan. When a pane has focus, the triggers cycle back to the toolbar. [Quick scan preview](docs/drive.png) · [Settings menu](docs/choices.png)
@@ -110,7 +118,7 @@ Move between adjacent tiles with the D-pad, left stick or arrow keys. Focus stop
 
 [Xbox preview](docs/pad.png)
 
-[Keyboard preview](docs/keys.png) · DualSense input was confirmed in 0.9.5.1. The revised navigation and Steam Big Picture still need hands-on testing. Windows dialogs may require a keyboard or mouse.
+[Keyboard preview](docs/keys.png) · DualSense navigation has been tested on desktop. Physical handhelds and Steam Big Picture still need hands-on testing. Windows dialogs may require a keyboard or mouse.
 
 ## Keyboard and contrast
 
@@ -203,7 +211,7 @@ To verify an extracted portable copy on another Windows system, run `.\verify-pr
 
 ## Experimental WinRust integration
 
-[Maintainer guide](docs/INTEGRATION.md) · [Full activation patch](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.5.2/WinRust-Storage-0.9.5.2.patch) · [Developer ZIP](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.5.2/WinRust-Storage-0.9.5.2-Developer.zip)
+[Maintainer guide](docs/INTEGRATION.md) · [Full activation patch](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.6/WinRust-Storage-0.9.6.patch) · [Developer ZIP](https://github.com/RexBellum/WinRust-Storage/releases/download/v0.9.6/WinRust-Storage-0.9.6-Developer.zip)
 
 The optional component adds installer selection, updater mappings, Start menu launch, folder launch from WinRust Explorer and remappable shortcuts. It coexists with WinRust Disk. A maintainer can apply the patch to the tested revision and build with WinRust's normal scripts.
 

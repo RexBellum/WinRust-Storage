@@ -41,10 +41,10 @@
 - Select nearby tiles by direction and geometry in each tiling mode.
 - Add contextual button hints and a clear focus indicator that follows the active input device.
 
-## 0.9.6 • Handheld and fullscreen options
+## 0.9.6 • Handheld and fullscreen options (implemented)
 
-- Add optional fullscreen and larger text and controls for small displays.
-- Preserve the desktop layout and test the transition between modes.
+- Toggle fullscreen on the active monitor and restore the desktop window.
+- Remember independent 100%, 125% and 150% sizes and test transitions during scans.
 
 ## 0.9.7 • Compatibility and performance
 

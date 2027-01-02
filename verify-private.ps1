@@ -6,7 +6,7 @@ $dir=(Resolve-Path -LiteralPath $PortableDirectory).Path
 $exe=Join-Path $dir 'winrust-storage.exe'
 $hash=(Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS.txt') -First 1).Split(' ')[0]
 if($hash -ne (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash){throw 'Checksum mismatch'}
-if((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne '0.9.5.2'){throw 'Unexpected product version'}
+if((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -ne '0.9.6'){throw 'Unexpected product version'}
 $staging=Join-Path ([IO.Path]::GetTempPath()) ('Storage QA '+[guid]::NewGuid().ToString('N'))
 if(Test-Path -LiteralPath $staging){throw 'Unexpected staging collision'}
 [void](New-Item -ItemType Directory -Path $staging)

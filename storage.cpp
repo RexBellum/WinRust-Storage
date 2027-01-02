@@ -521,6 +521,7 @@ void scan(Data &d, S root, bool requestBatch = false)
 // The UI thread owns the displayed result. Screen pixels are converted to the same
 // 96-DPI coordinate system used by the layout and hit-testing functions.
 HWND win;
+int keepList = -1, keepType = -1;
 int screenDpi = 96, paintDpi = 96, focusHit = -1;
 
 // Convert a layout distance to physical pixels for Windows APIs.
@@ -781,6 +782,7 @@ enum
     PickType,
     Options,
     CompareCopies,
+    FullView,
     Export
 };
 
@@ -1047,6 +1049,8 @@ void typePanel(int w, int h, int top, const vector<pair<S, U>> &types, const V &
     }
     const auto &items = search ? found : order;
     int count = int(items.size()), visible = max(1, (end - y) / 36);
+    if (keepType >= 0)
+        offset = max(offset, keepType - visible + 1);
     offset = clamp(offset, 0, max(0, count - visible));
     if (!count)
         label({x + 10, y, r - 6, y + 36},
@@ -1125,6 +1129,7 @@ void moveSplit(POINT p)
 }
 
 // Offer independent choices for pane placement and the direction of treemap splits.
+#include "display.h"
 bool controllerEnabled = true;
 void watchController(bool active);
 const wchar_t *controllerLabel();
@@ -1135,17 +1140,29 @@ void layoutMenu(POINT pt, bool pad = false, int selected = 0)
     auto option = [&](int n, const wchar_t *s, bool checked) {
         AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : 0), n, s);
     };
-    option(1, tr(L"Horizontal   |   Side by side", L"Рядом", L"Lado a lado"), !layout.stacked);
-    option(2, tr(L"Vertical   |   Stacked", L"Друг над другом", L"Apilados"), layout.stacked);
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    option(3, tr(L"Automatic tiles", L"Авторазбиение", L"Mosaico automático"), layout.tiles == 0);
-    option(4, tr(L"Horizontal strips", L"Горизонтальные полосы", L"Franjas horizontales"), layout.tiles == 1);
-    option(5, tr(L"Vertical strips", L"Вертикальные полосы", L"Franjas verticales"), layout.tiles == 2);
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 6, tr(L"Reset layout", L"Сбросить вид", L"Restablecer vista"));
-    option(7, tr(L"Batch NTFS reads", L"Пакетное чтение NTFS", L"Lectura NTFS por lotes"), preferBatches);
-    option(8, controllerLabel(), controllerEnabled);
-    addPreferences(menu);
+    if (!busy)
+    {
+        option(1, tr(L"Horizontal   |   Side by side", L"Рядом", L"Lado a lado"), !layout.stacked);
+        option(2, tr(L"Vertical   |   Stacked", L"Друг над другом", L"Apilados"), layout.stacked);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    }
+    option(30, tr(L"Fullscreen   F11", L"На весь экран   F11", L"Pantalla completa   F11"),
+           displayPrefs.fullscreen != 0);
+    option(31, tr(L"Desktop   100%", L"Стандартный   100%", L"Escritorio   100%"), displayPrefs.zoom() == 100);
+    option(32, tr(L"Handheld   125%", L"Портативный   125%", L"Portátil   125%"), displayPrefs.zoom() == 125);
+    option(33, tr(L"Large   150%", L"Крупный   150%", L"Grande   150%"), displayPrefs.zoom() == 150);
+    if (!busy)
+    {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        option(3, tr(L"Automatic tiles", L"Авторазбиение", L"Mosaico automático"), layout.tiles == 0);
+        option(4, tr(L"Horizontal strips", L"Горизонтальные полосы", L"Franjas horizontales"), layout.tiles == 1);
+        option(5, tr(L"Vertical strips", L"Вертикальные полосы", L"Franjas verticales"), layout.tiles == 2);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, 6, tr(L"Reset layout", L"Сбросить вид", L"Restablecer vista"));
+        option(7, tr(L"Batch NTFS reads", L"Пакетное чтение NTFS", L"Lectura NTFS por lotes"), preferBatches);
+        option(8, controllerLabel(), controllerEnabled);
+        addPreferences(menu);
+    }
     if (pad)
     {
         showChoices(menu, -1);
@@ -1155,6 +1172,11 @@ void layoutMenu(POINT pt, bool pad = false, int selected = 0)
     DestroyMenu(menu);
     if (!cmd)
         return;
+    if (cmd >= 30 && cmd <= 33)
+    {
+        changeDisplay(cmd);
+        return;
+    }
     if (cmd == 8)
     {
         controllerEnabled = !controllerEnabled;
@@ -1464,6 +1486,10 @@ void paint(int w, int h)
     SetBkMode(dc, TRANSPARENT);
     auto &d = *dataSet;
     label({24, 14, 260, 56}, L"Storage", ink, 2);
+    button(262, 21, 126,
+           displayPrefs.fullscreen ? tr(L"Windowed", L"В окно", L"En ventana")
+                                   : tr(L"Fullscreen", L"Во весь экран", L"Ampliar"),
+           FullView);
     int x = w - 168;
     if (busy)
         button(x, 21, 144, tr(L"Cancel scan", L"Отменить", L"Cancelar"), Cancel);
@@ -1474,17 +1500,18 @@ void paint(int w, int h)
             button(x -= 108, 21, 100, tr(L"Rescan", L"Обновить", L"Repetir"), Rescan);
         button(149, 21, 105, tr(L"Layout  \u25be", L"Вид  \u25be", L"Vista  \u25be"), LayoutMenu);
         DWORD drives = fixedDrives();
+        const int driveStep = w < 915 ? 50 : 60;
         int visibleDrives = 0;
-        for (int i = 0; i < 26 && x - 60 * visibleDrives > 322; ++i)
+        for (int i = 0; i < 26 && x - driveStep * (visibleDrives + 1) >= 396; ++i)
             if (drives & (1u << i))
                 ++visibleDrives;
-        x -= visibleDrives * 60;
+        x -= visibleDrives * driveStep;
         for (int i = 0; i < 26 && visibleDrives; i++)
             if (drives & (1 << i))
             {
                 S p = S(1, wchar_t('A' + i)) + L":\\";
-                button(x, 21, 52, p.substr(0, 2), Drive, i);
-                x += 60;
+                button(x, 21, driveStep - 8, p.substr(0, 2), Drive, i);
+                x += driveStep;
                 --visibleDrives;
             }
     }
@@ -1538,6 +1565,8 @@ void paint(int w, int h)
         right = listArea.right;
         rows = max(1, int(listArea.bottom - listArea.top) / 42);
     }
+    if (keepList >= 0)
+        scroll = max(scroll, keepList - rows + 1);
     scroll = clamp(scroll, 0, max(0, n - rows));
     if (page == 3)
     {
@@ -1729,6 +1758,9 @@ void run(int act, int id)
     case Cancel:
         stopScan = true;
         break;
+    case FullView:
+        changeDisplay(30);
+        return;
     case Drive:
         if (testingUI)
         {
@@ -1879,13 +1911,26 @@ void drawNavigation(int w, int h)
 void renderClient(int w, int h)
 {
     // Layout is in 96-DPI units, clipped to a usable size on compact displays.
-    paintDpi = max(1, min({screenDpi, MulDiv(w, 96, 790), MulDiv(h, 96, 444)}));
+    paintDpi = displayDpi(w, h, screenDpi);
     int state = SaveDC(dc);
     SetMapMode(dc, MM_ANISOTROPIC);
     SetWindowExtEx(dc, 96, 96, nullptr);
     SetViewportExtEx(dc, paintDpi, paintDpi, nullptr);
     Pane original = focused() ? paneOf(hits[focusHit]) : Pane::None;
     int action = focused() ? hits[focusHit].action : -1, id = focused() ? hits[focusHit].id : -1;
+    // Keep the focused row on screen when a larger scale reduces capacity.
+    keepList = keepType = -1;
+    if (!busy && id >= 0 && (original == Pane::List || original == Pane::Types))
+    {
+        int rank = 0;
+        for (int i = 0; i < focusHit; ++i)
+            if (hits[i].id >= 0 && paneOf(hits[i]) == original)
+                ++rank;
+        if (original == Pane::List)
+            keepList = scroll + rank;
+        else
+            keepType = tv.offset + rank;
+    }
     // Reflow can move the old hit index to another node. Draw one focus ring
     // after resolving the identity against the fresh hit list.
     if (original != Pane::None)
@@ -2005,10 +2050,13 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
     case WM_DPICHANGED: {
         screenDpi = HIWORD(w) ? HIWORD(w) : 96;
         auto r = reinterpret_cast<RECT *>(l);
-        if (r)
+        if (displayPrefs.fullscreen)
+            windowMode.refit();
+        else if (r && !windowMode.changing)
             SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
-        resetInteraction();
+        if (!windowMode.changing)
+            resetInteraction();
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
@@ -2025,6 +2073,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         redraw();
         return 0;
     case WM_GETMINMAXINFO:
+        if (displayPrefs.fullscreen)
+            break;
         ((MINMAXINFO *)l)->ptMinTrackSize = {820, 520};
         return 0;
     case WM_TIMER:
@@ -2219,6 +2269,11 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
             return 0;
         }
         int target = at(p);
+        if (target >= 0 && hits[target].action == FullView)
+        {
+            changeDisplay(30);
+            return 0;
+        }
         if (target >= 0 && hits[target].action == PickType)
         {
             pickExtension(hits[target].id);
@@ -2270,6 +2325,22 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         redraw();
         return 0;
     case WM_KEYDOWN:
+        if (w == VK_F11)
+        {
+            if (!(l & (1LL << 30)))
+                changeDisplay(30);
+            return 0;
+        }
+        if (GetKeyState(VK_CONTROL) & 0x8000)
+        {
+            bool plus = w == VK_OEM_PLUS || w == VK_ADD, minus = w == VK_OEM_MINUS || w == VK_SUBTRACT;
+            if (plus || minus || w == '0' || w == VK_NUMPAD0)
+            {
+                int index = (int(displayPrefs.zoom()) - 100) / 25;
+                changeDisplay(31 + (plus ? min(index + 1, 2) : minus ? max(index - 1, 0) : 0));
+                return 0;
+            }
+        }
         if (w == VK_ESCAPE && reportThread.joinable())
         {
             cancelReport = true;
@@ -2310,6 +2381,13 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         if (!busy && (w == VK_APPS || (w == VK_F10 && (GetKeyState(VK_SHIFT) & 0x8000))) && focused())
         {
             navigate(Input::Context, false);
+            return 0;
+        }
+        if (w == VK_ESCAPE && displayPrefs.fullscreen && !busy &&
+            !(page == 0 && (!typeQuery.empty() || selectedType >= 0)) && !(page == 3 && !filter.empty()))
+        {
+            if (!(l & (1LL << 30)))
+                changeDisplay(30);
             return 0;
         }
         if (w != VK_SHIFT && w != VK_CONTROL && focusHit >= 0)
@@ -2441,6 +2519,7 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
     case WM_ERASEBKGND:
         return 1;
     case WM_DISPLAYCHANGE:
+        windowMode.refit();
         mapLayer.clear();
         frameBuffer.clear();
         redraw();
@@ -2612,8 +2691,8 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.5.2  •  Bellum Labs", WS_OVERLAPPEDWINDOW,
-                        CW_USEDEFAULT, CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.6  •  Bellum Labs", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,
+                        CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
         return 3;
@@ -2625,6 +2704,75 @@ extern "C" int storage_main()
         applyAppearance();
     }
     DragAcceptFiles(win, TRUE);
+    // Test the real Win32 frame without displaying a window or saving settings.
+    if (argc == 2 && S(args[1]) == L"--fullscreen-test")
+    {
+        testingUI = true;
+        auto frame = []() { SendMessageW(win, WM_PAINT, 0, 0); };
+        auto key = [](WPARAM code) { SendMessageW(win, WM_KEYDOWN, code, 0); };
+        if (!DisplayPrefs{}.valid() || DisplayPrefs{2, 100, 100}.valid() || DisplayPrefs{1, 0, 125}.valid() ||
+            DisplayPrefs{0, 100, 200}.valid())
+            return 171;
+        RECT initial{}, bounds{}, now{};
+        if (!GetWindowRect(win, &initial) || !windowMode.monitorRect(bounds))
+            return 172;
+        auto style = GetWindowLongW(win, GWL_STYLE);
+        dataSet->nodes = {
+            {L"C:\\", 100, -1, true, {1}}, {L"Music", 100, 0, true, {2}}, {L"Take.wav", 100, 1, false, {}, 0}};
+        dataSet->types = {{L".wav", 100}};
+        selectedType = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            key(VK_F11);
+            if (!displayPrefs.fullscreen || !GetWindowRect(win, &now) || !EqualRect(&now, &bounds) ||
+                (GetWindowLongW(win, GWL_STYLE) & WS_CAPTION))
+                return 173;
+            SendMessageW(win, WM_KEYDOWN, VK_F11, 1LL << 30);
+            if (!displayPrefs.fullscreen)
+                return 174;
+            layoutMenu({}, false, 32);
+            frame();
+            if (displayPrefs.fullZoom != 125 || displayPrefs.windowZoom != 100 || selectedType != 0 ||
+                matchAt(0) != 100)
+                return 175;
+            int tile = findTarget(Pane::Map, Enter, 1);
+            if (tile < 0)
+                return 176;
+            focusOn(tile);
+            navigate(Input::Menu, true);
+            if (choices.entries.empty())
+                return 177;
+            navigate(Input::Next, true);
+            navigate(Input::Next, true);
+            navigate(Input::Accept, true);
+            frame();
+            if (displayPrefs.fullscreen || !GetWindowRect(win, &now) || !EqualRect(&initial, &now) ||
+                (GetWindowLongW(win, GWL_STYLE) & WS_OVERLAPPEDWINDOW) != (style & WS_OVERLAPPEDWINDOW))
+                return 178;
+            if (!focused() || hits[focusHit].id != 1 || paneOf(hits[focusHit]) != Pane::Map)
+                return 179;
+        }
+        if (displayDpi(1280, 800, 96) != 96)
+            return 180;
+        changeDisplay(33);
+        if (displayDpi(1280, 720, 96) != 144 || displayDpi(1920, 1080, 120) != 180 || displayDpi(800, 480, 96) > 98)
+            return 181;
+        frame();
+        int toggle = findTarget(Pane::Header, FullView, 0);
+        if (toggle < 0)
+            return 182;
+        auto r = hits[toggle].r;
+        SendMessageW(win, WM_LBUTTONUP, 0, MAKELPARAM(px((r.left + r.right) / 2), px((r.top + r.bottom) / 2)));
+        if (!displayPrefs.fullscreen || displayPrefs.zoom() != 125)
+            return 183;
+        key(VK_ESCAPE);
+        if (!displayPrefs.fullscreen || selectedType != -1)
+            return 184;
+        key(VK_ESCAPE);
+        if (displayPrefs.fullscreen || displayPrefs.zoom() != 150)
+            return 185;
+        return 0;
+    }
     // Exercise scaled input and both pane layouts using offscreen frames on hosted runners.
     if (argc == 2 && S(args[1]) == L"--display-test")
     {
@@ -2749,6 +2897,13 @@ extern "C" int storage_main()
             return true;
         };
         start(root);
+        changeDisplay(30);
+        if (!displayPrefs.fullscreen)
+            return 186;
+        changeDisplay(32);
+        changeDisplay(30);
+        if (displayPrefs.fullscreen)
+            return 187;
         drain();
         if (!valid())
             return 41;
@@ -3350,6 +3505,7 @@ extern "C" int storage_main()
     if (!RegGetValueW(HKEY_CURRENT_USER, layoutKey, L"Controller", RRF_RT_REG_DWORD, nullptr, &enabled, &len))
         controllerEnabled = enabled != 0;
     ShowWindow(win, SW_SHOW);
+    loadDisplay();
     if (argc == 2 && args[1][0])
         start(args[1]);
     LocalFree(args);
