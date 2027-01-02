@@ -1,4 +1,4 @@
-# WinRust Storage 0.9.5.1
+# WinRust Storage 0.9.5.2
 
 Bellum Labs • Unsigned prerelease • Windows x64
 
@@ -61,6 +61,10 @@ Choose the MIT License or Apache License 2.0. See LICENSE-MIT and LICENSE-APACHE
 
 ## Keyboard and controller navigation
 
+**Quick scan.** With nothing focused, press **Up** to reach the first visible drive. Move left or right across the letters and press **Cross** or **A** to start scanning. If you're already in a pane, use **L2/R2** or **LT/RT** to cycle back to the toolbar. **Create** or **View** opens the full list of fixed drives, including drives that don't fit across the top.
+
+On the toolbar, left and right move across a row. Up and down move between rows. On the map, a direction only selects a tile that overlaps the current tile along that side. At an edge the selection stays put. Active settings have check marks on the right. A colored stripe marks the current menu row.
+
 In **Layout → Controller input**, turn controller input on or off for this Windows account. It starts enabled. Storage checks for a native DualSense or DualSense Edge and the first connected XInput controller while focused. Release held controls after connecting or switching back to the window. Steam is optional.
 
 On an XInput controller, press **View**, choose a fixed drive and press **A** to scan. Once the scan finishes, press **Down** to focus the first row. Press the right trigger twice to reach the file types if the map has tiles. Choose an extension and press **Y**. Press **Y** again to clear it.
@@ -78,7 +82,7 @@ On an XInput controller, press **View**, choose a fixed drive and press **A** to
 | Left / right stick click | Rescan / switch pane layout |
 | Menu / View | Open layout settings / pick a fixed drive |
 
-Arrow keys move between nearby tiles and stop at the map edge. When several tiles share a side, movement favors the closest edge aligned with the center of the current tile. Use F6 or Shift+F6 to switch panes. Outside the map, left and right also switch panes. The footer follows your last input device and shows the available actions. Tab and Shift+Tab still visit individual controls, including row options. Press Enter to activate. Use Shift+F10 for file options. Mouse movement returns focus to the pointer.
+Arrow keys move between nearby tiles and stop at the map edge. When several tiles share a side, movement favors the closest edge aligned with the center of the current tile. Use F6 or Shift+F6 to switch panes. The footer follows your last input device and shows the available actions. Tab and Shift+Tab still visit individual controls, including row options. Press Enter to activate. Use Shift+F10 for file options. A click, a wheel scroll or deliberate pointer movement restores mouse control. Brief pointer jitter just after a controller press is ignored.
 
 For Steam Big Picture, add the executable as a non-Steam shortcut and try a gamepad layout that supplies XInput. Avoid also mapping buttons to keyboard shortcuts. Disable **Controller input** if you prefer keyboard emulation. Windows dialogs, Explorer and Settings may need a keyboard or pointer. Physical controller and Steam Input testing is still pending.
 

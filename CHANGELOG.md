@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5.2 • Controller navigation fixes
+
+- Move across toolbar controls in screen order and between rows vertically. Map movement no longer jumps diagonally at edges.
+- Focus a drive with Up from an unfocused view. Navigate drive letters in alphabetical order and scan with Cross or A.
+- Preserve focus on incidental mouse messages, minor pointer drift, gamepad key notifications and reconnects.
+- Draw controller-specific face buttons and shoulder labels. Separate the menu cursor from check marks for enabled settings.
+
 ## 0.9.5.1 • DualSense hotfix
 
 - Added direct controller input for Sony DualSense and DualSense Edge gamepad collections over USB and Bluetooth.

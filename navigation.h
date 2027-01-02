@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 #pragma once
 #include <Xinput.h>
+#include <cmath>
 #include <tuple>
 #pragma comment(lib, "xinput.lib")
 
@@ -65,12 +66,22 @@ void cycleFocus(int delta)
         }
     }
 }
+// Prefer the first visible drive over the folder picker for quick scans.
+int quickDrive()
+{
+    int first = -1;
+    for (int i = 0; i < int(hits.size()); ++i)
+        if (hits[i].action == Drive && (first < 0 || hits[i].id < hits[first].id))
+            first = i;
+    return first >= 0 ? first : findTarget(Pane::Header, Browse, 0);
+}
 void switchPane(int delta)
 {
     int start = focused() ? int(paneOf(hits[focusHit])) : 0;
     for (int i = 1; i <= 4; i++)
     {
-        int next = findTarget(Pane((start + i * delta + 4) % 4));
+        Pane pane = Pane((start + i * delta + 4) % 4);
+        int next = pane == Pane::Header ? quickDrive() : findTarget(pane);
         if (next >= 0)
         {
             focusOn(next);
@@ -84,7 +95,7 @@ void stepFocus(int delta)
     {
         int first = findTarget(Pane::List);
         if (first < 0)
-            first = findTarget(Pane::Header, Browse, 0);
+            first = quickDrive();
         if (first >= 0)
             focusOn(first);
         else
@@ -121,8 +132,10 @@ void stepFocus(int delta)
 
 // Controller menus use the same translated commands and checked states as the
 // native menus. Keep them local to this window, without sending system keystrokes.
+C shadeBetween(C a, C b, double part);
 struct MenuChoice
 {
+    bool checked;
     int command;
     S name;
 };
@@ -147,7 +160,7 @@ struct ChoiceList
                 continue;
             wchar_t name[256]{};
             if (GetMenuStringW(menu, i, name, 256, MF_BYPOSITION))
-                entries.push_back({int(GetMenuItemID(menu, i)), S(state & MF_CHECKED ? L"\u2713  " : L"    ") + name});
+                entries.push_back({(state & MF_CHECKED) != 0, int(GetMenuItemID(menu, i)), name});
         }
         DestroyMenu(menu);
         redraw();
@@ -156,18 +169,41 @@ struct ChoiceList
     {
         if (entries.empty())
             return;
-        int n = int(entries.size()), visible = min(n, max(1, (h - 80) / 36));
-        int start = clamp(index - visible / 2, 0, n - visible), x = w / 2 - 215, y = (h - visible * 36) / 2;
-        RECT frame{x - 10, y - 10, x + 440, y + visible * 36 + 10};
+        constexpr int step = 38;
+        int n = int(entries.size()), visible = min(n, max(1, (h - 140) / step));
+        int start = clamp(index - visible / 2, 0, n - visible), x = w / 2 - 224, y = (h - 50 - visible * step - 72) / 2;
+        RECT frame{x - 12, y, x + 460, y + visible * step + 72};
+        C line = highContrast ? ink : shadeBetween(panel, ink, .2);
+        if (!highContrast)
+        {
+            RECT shadow = frame;
+            OffsetRect(&shadow, 4, 6);
+            box(shadow, shadeBetween(bg, RGB(0, 0, 0), .35));
+        }
         box(frame, panel);
-        outline(frame, ink);
+        outline(frame, line);
+        auto title = target == -2   ? tr(L"Quick scan", L"Быстрый анализ", L"Análisis rápido")
+                     : target == -1 ? tr(L"Layout & settings", L"Вид и настройки", L"Vista y ajustes")
+                                    : tr(L"Item options", L"Параметры", L"Opciones");
+        label({x + 12, y + 4, x + 338, y + 48}, title, ink, 1);
+        label({x + 338, y + 4, x + 436, y + 48}, to_wstring(index + 1) + L" / " + to_wstring(n), muted, 0, DT_RIGHT);
+        box({x + 10, y + 48, x + 438, y + 49}, line);
+        y += 58;
         for (int i = 0; i < visible; i++)
         {
-            RECT row{x, y + i * 36, x + 430, y + i * 36 + 35};
-            bool active = i + start == index;
+            int top = y + i * step;
+            RECT row{x, top, x + 448, top + step - 2};
+            auto &choice = entries[start + i];
+            bool active = start + i == index;
+            C fg = highContrast && active ? GetSysColor(COLOR_HIGHLIGHTTEXT) : ink;
             if (active)
-                box(row, GetSysColor(COLOR_HIGHLIGHT));
-            label(row, entries[i + start].name, active ? GetSysColor(COLOR_HIGHLIGHTTEXT) : ink, 1);
+            {
+                box(row, highContrast ? GetSysColor(COLOR_HIGHLIGHT) : shadeBetween(panel, accent, .21));
+                box({x, top, x + 4, row.bottom}, highContrast ? fg : accent);
+            }
+            label({x + 16, top, x + 403, row.bottom}, choice.name, fg, active ? 1 : 0);
+            if (choice.checked)
+                label({x + 404, top, x + 440, row.bottom}, L"\u2713", highContrast ? fg : mint, 1, DT_CENTER);
         }
     }
 } choices;
@@ -212,7 +248,7 @@ int adjacentTile(Input direction)
     const LONG lo = horizontal ? a.top : a.left, hi = horizontal ? a.bottom : a.right;
     const LONG edge = horizontal ? (forward ? a.right : a.left) : (forward ? a.bottom : a.top);
     int best = focusHit;
-    using Score = tuple<bool, LONG, LONG, LONG, int>;
+    using Score = tuple<LONG, LONG, LONG, int>;
     Score minimum{};
     for (int i = 0; i < int(hits.size()); i++)
     {
@@ -226,8 +262,10 @@ int adjacentTile(Input direction)
             continue;
         LONG start = horizontal ? b.top : b.left, end = horizontal ? b.bottom : b.right;
         LONG gap = max(start, lo) - min(end, hi);
+        if (gap >= 0)
+            continue; // Never drift diagonally at a strip or outside edge.
         LONG miss = max({0L, 2 * start - lo - hi, lo + hi - 2 * end});
-        Score score{gap >= 0, distance + max(0L, gap), miss, abs(start + end - lo - hi), candidate.id};
+        Score score{distance, miss, abs(start + end - lo - hi), candidate.id};
         if (best == focusHit || score < minimum)
         {
             best = i;
@@ -235,6 +273,85 @@ int adjacentTile(Input direction)
         }
     }
     return best;
+}
+
+// Toolbar creation order differs from visual order. Horizontal moves stay
+// on the current row. Vertical moves cross rows and prefer aligned centers.
+int nearbyControl(Input key)
+{
+    const RECT a = hits[focusHit].r;
+    bool horizontal = key == Input::Left || key == Input::Right;
+    bool forward = key == Input::Right || key == Input::Next;
+    int best = focusHit;
+    using Rank = tuple<LONG, LONG, LONG>;
+    Rank rank{};
+    for (int i = 0; i < int(hits.size()); ++i)
+    {
+        const auto &h = hits[i];
+        if (i == focusHit || h.action < 0 || h.action == Options || (h.action == PickType && h.id < 0))
+            continue;
+        RECT b = h.r;
+        LONG gap = horizontal ? (forward ? b.left - a.right : a.left - b.right)
+                              : (forward ? b.top - a.bottom : a.top - b.bottom);
+        if (gap < 0)
+            continue;
+        LONG lo = horizontal ? a.top : a.left, hi = horizontal ? a.bottom : a.right;
+        LONG start = horizontal ? b.top : b.left, end = horizontal ? b.bottom : b.right;
+        if (horizontal && (start >= hi || end <= lo))
+            continue;
+        LONG miss = max({0L, 2 * start - lo - hi, lo + hi - 2 * end});
+        Rank candidate{gap * 3 + miss, miss, abs(start + end - lo - hi)};
+        if (best == focusHit || candidate < rank)
+        {
+            best = i;
+            rank = candidate;
+        }
+    }
+    return best;
+}
+
+void directionalFocus(Input key)
+{
+    bool horizontal = key == Input::Left || key == Input::Right;
+    if (!focused())
+    {
+        if (key == Input::Previous || findTarget(Pane::List) < 0)
+            focusOn(quickDrive());
+        else
+            stepFocus(1);
+        return;
+    }
+    Pane pane = paneOf(hits[focusHit]);
+    if (pane == Pane::Map)
+    {
+        int next = adjacentTile(key);
+        if (next != focusHit)
+            focusOn(next);
+        return;
+    }
+    if (pane == Pane::Header || horizontal)
+    {
+        int next = nearbyControl(key);
+        if (next != focusHit)
+            focusOn(next);
+        return;
+    }
+    // The top of a scrolled list must first expose its hidden rows.
+    int delta = key == Input::Previous ? -1 : 1;
+    int offset = pane == Pane::Types ? tv.offset : scroll;
+    if (delta < 0 && !offset && focusHit == findTarget(pane))
+    {
+        focusOn(nearbyControl(key));
+        return;
+    }
+    if (delta > 0 && pane == Pane::List && offset + rows >= countRows() && focusHit == findTarget(pane, -1, -1, true))
+    {
+        int next = nearbyControl(key);
+        if (next != focusHit && (paneOf(hits[next]) == Pane::Map || paneOf(hits[next]) == Pane::Header))
+            focusOn(next);
+        return;
+    }
+    stepFocus(delta);
 }
 
 enum class Source
@@ -245,8 +362,33 @@ enum class Source
 };
 Source source = Source::Mouse;
 bool sonyPrompts = false;
+// WM_MOUSEMOVE can be posted by Windows after repaint or cursor changes.
+// Use screen coordinates, independent of window movement and DPI reflow.
+POINT anchor{};
+bool anchored = false;
+U lastPad = 0;
+bool meaningfulMotion(POINT point, U now)
+{
+    if (!anchored || (source == Source::Pad && now - lastPad < 350))
+    {
+        anchor = point;
+        anchored = true;
+        return false;
+    }
+    LONG tolerance = source == Source::Pad ? max(10, px(10)) : 3;
+    return abs(point.x - anchor.x) >= tolerance || abs(point.y - anchor.y) >= tolerance;
+}
+bool keyboardIntent(WPARAM w)
+{
+    return !(w >= 0xc3 && w <= 0xda) && w != VK_SHIFT && w != VK_CONTROL && w != VK_MENU && w != VK_LWIN &&
+           w != VK_RWIN && w != VK_PROCESSKEY && w != VK_PACKET && w != 0xff;
+}
 void useSource(Source next)
 {
+    if (next == Source::Pad)
+        lastPad = GetTickCount64();
+    if (next != Source::Mouse)
+        anchored = GetCursorPos(&anchor) != FALSE;
     if (source == next)
         return;
     source = next;
@@ -254,6 +396,101 @@ void useSource(Source next)
         focusHit = -1;
     hover = focusHit;
     redraw();
+}
+
+// Native 30-DIP face buttons. Keep a single set of antialiased rasters for
+// the current scale, palette and controller, independent of the installed fonts.
+C shadeBetween(C a, C b, double part)
+{
+    int mix = int(clamp(part, 0., 1.) * 256);
+    auto channel = [&](int x, int y) { return (x * (256 - mix) + y * mix + 128) >> 8; };
+    return RGB(channel(GetRValue(a), GetRValue(b)), channel(GetGValue(a), GetGValue(b)),
+               channel(GetBValue(a), GetBValue(b)));
+}
+void faceButton(int x, int y, int index, const wchar_t *key)
+{
+    static vector<DWORD> cache[4];
+    static C backdrop = CLR_INVALID;
+    static int side = 0;
+    static bool symbols = false;
+    const int size = clamp(px(30), 12, 140);
+    if (backdrop != bg || side != size || symbols != sonyPrompts)
+    {
+        for (auto &image : cache)
+            image.clear();
+        backdrop = bg;
+        side = size;
+        symbols = sonyPrompts;
+    }
+    constexpr C sony[] = {RGB(114, 192, 255), RGB(255, 123, 133), RGB(246, 151, 214), RGB(89, 228, 185)};
+    constexpr C xbox[] = {RGB(134, 230, 120), RGB(255, 117, 109), RGB(101, 187, 255), RGB(255, 210, 88)};
+    C color = symbols ? sony[index] : xbox[index];
+    auto &pixels = cache[index];
+    if (pixels.empty())
+    {
+        pixels.resize(size * size);
+        const double scale = size / 30.;
+        auto coverage = [&](double inside) { return clamp(.5 + inside * scale, 0., 1.); };
+        for (int i = 0; i < size * size; ++i)
+        {
+            double u = (i % size + .5) / scale - 15, v = (i / size + .5) / scale - 15;
+            double radius = sqrt(u * u + v * v);
+            C well = shadeBetween(RGB(52, 60, 73), RGB(18, 22, 30), (v + 14) / 28);
+            C rim = shadeBetween(well, color, .55);
+            C c = shadeBetween(bg, rim, coverage(14 - radius));
+            c = shadeBetween(c, well, coverage(12.8 - radius));
+            if (symbols)
+            {
+                double a = abs(u), b = abs(v);
+                double line = 0;
+                switch (index)
+                {
+                case 0:
+                    line = max(abs(a - b) * .7071, max(a, b) - 4.6);
+                    break;
+                case 1:
+                    line = abs(radius - 6.1);
+                    break;
+                case 2:
+                    line = abs(max(a, b) - 5.6);
+                    break;
+                case 3:
+                    line = abs(max(v - 5., .866 * a - .5 * v - 3.85));
+                    break;
+                }
+                c = shadeBetween(c, color, coverage(1.12 - line));
+            }
+            pixels[i] = RGB(GetBValue(c), GetGValue(c), GetRValue(c));
+        }
+    }
+    BITMAPINFO bitmap{};
+    auto &head = bitmap.bmiHeader;
+    head.biSize = sizeof(head);
+    head.biWidth = size;
+    head.biHeight = -size;
+    head.biPlanes = 1;
+    head.biBitCount = 32;
+    int drawn = StretchDIBits(dc, x, y, 30, 30, 0, 0, size, size, pixels.data(), &bitmap, DIB_RGB_COLORS, SRCCOPY);
+    if (!symbols || drawn <= 0)
+        label({x, y, x + 30, y + 30}, key, drawn > 0 ? color : ink, 1, DT_CENTER);
+}
+
+void keycap(RECT r, const wchar_t *key)
+{
+    if (highContrast)
+    {
+        box(r, GetSysColor(COLOR_HIGHLIGHT));
+        label(r, key, GetSysColor(COLOR_HIGHLIGHTTEXT), 1, DT_CENTER);
+        return;
+    }
+    auto oldBrush = SelectObject(dc, GetStockObject(DC_BRUSH));
+    auto oldPen = SelectObject(dc, GetStockObject(DC_PEN));
+    SetDCBrushColor(dc, shadeBetween(bg, ink, .105));
+    SetDCPenColor(dc, shadeBetween(bg, ink, .22));
+    RoundRect(dc, r.left, r.top, r.right, r.bottom, 10, 10);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+    label(r, key, ink, 1, DT_CENTER);
 }
 
 // Use measured label widths so optional hints drop out on compact screens.
@@ -264,18 +501,28 @@ int prompts(int w, int h)
         return w - 24;
     bool pad = source == Source::Pad;
     int x = w - 24;
+    if (!busy)
+        box({24, h - 50, w - 24, h - 49}, highContrast ? ink : shadeBetween(bg, ink, .14));
     auto hint = [&](const wchar_t *key, const wchar_t *title) {
+        int face = -1;
+        if (pad && key[0] && !key[1])
+        {
+            if (key[0] == 'A')
+                face = 0;
+            if (key[0] == 'B')
+                face = 1;
+            if (key[0] == 'X')
+                face = 2;
+            if (key[0] == 'Y')
+                face = 3;
+        }
         if (pad && sonyPrompts)
         {
-            // Labels use words so they remain legible without a symbol font.
-            if (!wcscmp(key, L"A"))
-                key = L"Cross";
-            else if (!wcscmp(key, L"B"))
-                key = L"Circle";
-            else if (!wcscmp(key, L"X"))
-                key = L"Square";
-            else if (!wcscmp(key, L"Y"))
-                key = L"Triangle";
+            if (face >= 0)
+            {
+                constexpr const wchar_t *names[] = {L"Cross", L"Circle", L"Square", L"Triangle"};
+                key = names[face];
+            }
             else if (!wcscmp(key, L"View"))
                 key = L"Create";
             else if (!wcscmp(key, L"LT RT"))
@@ -283,24 +530,32 @@ int prompts(int w, int h)
             else if (!wcscmp(key, L"LB RB"))
                 key = L"L1 R1";
         }
-        auto measure = [](const wchar_t *str, int font) {
+        auto measure = [&](const wchar_t *str, int font) {
             SelectObject(dc, fonts[font]);
             SIZE size{};
             GetTextExtentPoint32W(dc, str, int(wcslen(str)), &size);
             return int(size.cx);
         };
-        int cap = max(26, measure(key, 1) + 14), width = cap + 8 + measure(title, 0);
-        if (x - width < min(272, w / 4))
+        bool glyph = face >= 0 && !highContrast;
+        bool pair = pad && wcslen(key) == 5 && key[2] == L' ';
+        int half = pair ? max(34, measure(key + 3, 1) + 14) : 0;
+        int cap = glyph ? 30 : pair ? 2 * half + 4 : max(30, measure(key, 1) + 16);
+        int width = cap + 7 + measure(title, 0) + 2;
+        if (x - width < min(246, w / 4))
             return;
         x -= width;
-        RECT r{x, h - 38, x + cap, h - 12};
-        C fill = highContrast ? GetSysColor(COLOR_HIGHLIGHT) : hot;
-        C text = highContrast ? GetSysColor(COLOR_HIGHLIGHTTEXT) : accent;
-        box(r, fill);
-        outline(r, highContrast ? ink : muted);
-        label(r, key, text, 1, DT_CENTER);
-        label({r.right + 8, h - 44, x + width + 2, h - 6}, title, ink);
-        x -= 18;
+        if (glyph)
+            faceButton(x, h - 40, face, key);
+        else if (pair)
+        {
+            wchar_t left[] = {key[0], key[1], 0};
+            keycap({x, h - 38, x + half, h - 12}, left);
+            keycap({x + half + 4, h - 38, x + cap, h - 12}, key + 3);
+        }
+        else
+            keycap({x, h - 38, x + cap, h - 12}, key);
+        label({x + cap + 7, h - 44, x + width, h - 6}, title, ink);
+        x -= 20;
     };
     if (busy || reportThread.joinable())
     {
@@ -325,6 +580,14 @@ int prompts(int w, int h)
         else if (target->action == Enter && target->id >= 0 && target->id < int(dataSet->nodes.size()))
             title = dataSet->nodes[target->id].dir ? tr(L"Open", L"Открыть", L"Abrir")
                                                    : tr(L"Reveal", L"Показать", L"Mostrar");
+        else if (target->action == Browse)
+            title = tr(L"Folder", L"Папка", L"Carpeta");
+        else if (target->action == LayoutMenu)
+            title = tr(L"Layout", L"Вид", L"Vista");
+        else if (target->action == Rescan)
+            title = tr(L"Rescan", L"Обновить", L"Repetir");
+        else if (target->action == Export)
+            title = tr(L"Export", L"Экспорт", L"Exportar");
         else if (target->action == Drive)
             title = tr(L"Scan", L"Сканировать", L"Analizar");
         hint(pad ? (type ? L"Y" : L"A") : L"Enter", title);
@@ -335,9 +598,9 @@ int prompts(int w, int h)
         hint(L"B", tr(L"Back", L"Назад", L"Volver"));
     if (item)
         hint(pad ? L"X" : L"Shift+F10", tr(L"Options", L"Опции", L"Opciones"));
-    if (pad && !type && page == 0 && !dataSet->types.empty())
+    if (pad && item && !type && page == 0 && !dataSet->types.empty())
         hint(L"Y", selectedType >= 0 ? tr(L"Clear", L"Сброс", L"Borrar") : tr(L"Types", L"Типы", L"Tipos"));
-    if (pad && !target)
+    if (pad && (!target || target->action == Drive))
         hint(L"View", tr(L"Drives", L"Диски", L"Unidades"));
     hint(pad ? L"LT RT" : L"F6", tr(L"Pane", L"Панель", L"Panel"));
     if (pad)
@@ -425,22 +688,14 @@ void navigate(Input key, bool pad)
     }
     if (busy)
         return;
-    if (focused() && paneOf(hits[focusHit]) == Pane::Map &&
-        (key == Input::Left || key == Input::Right || key == Input::Previous || key == Input::Next))
+    if (key == Input::Left || key == Input::Right || key == Input::Next || key == Input::Previous)
     {
-        int next = adjacentTile(key);
-        if (next != focusHit)
-            focusOn(next);
+        directionalFocus(key);
         return;
     }
-    if (key == Input::Previous || key == Input::Next)
+    if (key == Input::PrevPane || key == Input::NextPane)
     {
-        stepFocus(key == Input::Previous ? -1 : 1);
-        return;
-    }
-    if (key == Input::Left || key == Input::Right || key == Input::PrevPane || key == Input::NextPane)
-    {
-        switchPane(key == Input::Left || key == Input::PrevPane ? -1 : 1);
+        switchPane(key == Input::PrevPane ? -1 : 1);
         return;
     }
     if (key == Input::ScrollUp || key == Input::ScrollDown)
@@ -536,6 +791,15 @@ void navigate(Input key, bool pad)
         int index = findTarget(Pane::Types, PickType, h.id);
         focusOn(index >= 0 ? index : findTarget(Pane::Types));
     }
+    else if (h.action == Tab || h.action == Select)
+    {
+        run(h.action, h.id);
+        if (!busy)
+        {
+            SendMessageW(win, WM_PAINT, 0, 0);
+            focusOn(findTarget(h.action == Tab ? Pane::Header : Pane::List, h.action, h.id));
+        }
+    }
     else if (h.action == Enter && paneOf(h) == Pane::Map)
     {
         bool folder = dataSet->nodes[h.id].dir;
@@ -626,7 +890,8 @@ struct PadEdges
         }
         if (now >= next &&
             (key == Input::Next || key == Input::Previous || key == Input::ScrollUp || key == Input::ScrollDown ||
-             ((key == Input::Left || key == Input::Right) && focused() && paneOf(hits[focusHit]) == Pane::Map)))
+             ((key == Input::Left || key == Input::Right) && focused() &&
+              (paneOf(hits[focusHit]) == Pane::Map || paneOf(hits[focusHit]) == Pane::Header))))
         {
             next = now + 105;
             return key;
@@ -673,7 +938,6 @@ void pollController()
         slot = XUSER_MAX_COUNT;
         if (!sonyPrompts && source == Source::Pad)
         {
-            useSource(Source::Mouse);
             choices.close();
             padOwnerUntil = 0;
         }

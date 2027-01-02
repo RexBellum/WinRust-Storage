@@ -1257,7 +1257,7 @@ HMENU itemCommands(bool dir, int id)
 // The native popup runs a nested message loop. Recheck the active dataset before
 // using the selected node because another scan can finish while the menu is open.
 // Hidden navigation tests capture the requested node without opening a modal menu.
-int testMenuNode = -1;
+int testMenuNode = -1, testDrive = -1;
 void itemMenu(int id, POINT pt, bool pad = false, int selected = 0)
 {
     if (testingUI && !pad)
@@ -1474,11 +1474,18 @@ void paint(int w, int h)
             button(x -= 108, 21, 100, tr(L"Rescan", L"Обновить", L"Repetir"), Rescan);
         button(149, 21, 105, tr(L"Layout  \u25be", L"Вид  \u25be", L"Vista  \u25be"), LayoutMenu);
         DWORD drives = fixedDrives();
-        for (int i = 0; i < 26 && x > 322; i++)
+        int visibleDrives = 0;
+        for (int i = 0; i < 26 && x - 60 * visibleDrives > 322; ++i)
+            if (drives & (1u << i))
+                ++visibleDrives;
+        x -= visibleDrives * 60;
+        for (int i = 0; i < 26 && visibleDrives; i++)
             if (drives & (1 << i))
             {
                 S p = S(1, wchar_t('A' + i)) + L":\\";
-                button(x -= 60, 21, 52, p.substr(0, 2), Drive, i);
+                button(x, 21, 52, p.substr(0, 2), Drive, i);
+                x += 60;
+                --visibleDrives;
             }
     }
     if (busy && !appsBusy)
@@ -1723,6 +1730,11 @@ void run(int act, int id)
         stopScan = true;
         break;
     case Drive:
+        if (testingUI)
+        {
+            testDrive = id;
+            break;
+        }
         start(S(1, wchar_t('A' + id)) + L":\\");
         break;
     case Export:
@@ -1838,6 +1850,9 @@ void drawNavigation(int w, int h)
     if (busy && !appsBusy)
         return;
     S info = status;
+    if (source == Source::Pad && !busy && !focused() && dataSet->nodes.empty() && page == 0)
+        info = tr(L"Press Up to choose a drive", L"Нажмите вверх для выбора диска",
+                  L"Pulsa arriba para elegir una unidad");
     if (busy)
         info = tr(L"Reading applications…", L"Чтение приложений…", L"Leyendo aplicaciones…");
     else if (reportThread.joinable())
@@ -1845,7 +1860,10 @@ void drawNavigation(int w, int h)
     else if (focused())
     {
         auto &target = hits[focusHit];
-        if (target.action == Enter)
+        if (target.action == Drive)
+            info = tr(L"Quick scan", L"Быстрый анализ", L"Análisis rápido") + S(L"    /    ") +
+                   wchar_t('A' + target.id) + L":\\";
+        else if (target.action == Enter)
         {
             const auto &node = dataSet->nodes[target.id];
             info = node.name + L"   /   " + sizeText(node.bytes);
@@ -1893,8 +1911,20 @@ extern "C" bool storage_reload_keys(unsigned);
 #endif
 LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
 {
+    if (win && msg == WM_MOUSEWHEEL && !GET_WHEEL_DELTA_WPARAM(w))
+        return 0;
     if (win && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
+    {
+        if (source == Source::Pad && !keyboardIntent(w))
+            return DefWindowProcW(hwnd, msg, w, l);
         useSource(Source::Keyboard);
+    }
+    if (win && msg == WM_MOUSEMOVE && source != Source::Mouse && !dragSplit)
+    {
+        POINT point{};
+        if (!choices.entries.empty() || !GetCursorPos(&point) || !meaningfulMotion(point, GetTickCount64()))
+            return 0;
+    }
     if (win && (msg == WM_MOUSEMOVE || msg == WM_LBUTTONDOWN || msg == WM_RBUTTONUP || msg == WM_MOUSEWHEEL) &&
         choices.entries.empty())
         useSource(Source::Mouse);
@@ -2151,6 +2181,8 @@ LRESULT CALLBACK proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MOUSELEAVE:
+        if (source != Source::Mouse)
+            return 0;
         hover = -1;
         redraw();
         return 0;
@@ -2580,7 +2612,7 @@ extern "C" int storage_main()
     for (int i = 0; i < 3; i++)
         fonts[i] = CreateFontW(i == 2 ? -27 : -16, 0, 0, 0, i ? 600 : 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
                                CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.5.1  •  Bellum Labs", WS_OVERLAPPEDWINDOW,
+    win = CreateWindowW(wc.lpszClassName, L"WinRust Storage 0.9.5.2  •  Bellum Labs", WS_OVERLAPPEDWINDOW,
                         CW_USEDEFAULT, CW_USEDEFAULT, min(px(1170), GetSystemMetrics(SM_CXSCREEN)),
                         min(px(780), GetSystemMetrics(SM_CYSCREEN) - 60), nullptr, nullptr, wc.hInstance, nullptr);
     if (!win)
@@ -2970,9 +3002,20 @@ extern "C" int storage_main()
             if (!on(Pane::Map) || current != (key == VK_RETURN ? 1 : 0))
                 return 132;
         }
+        useSource(Source::Pad);
+        SendMessageW(win, WM_KEYDOWN, VK_SHIFT, 0);
+        SendMessageW(win, WM_KEYDOWN, 0xcb, 0);
+        SendMessageW(win, WM_MOUSEWHEEL, 0, 0);
         SendMessageW(win, WM_MOUSEMOVE, 0, MAKELPARAM(2, 2));
-        if (focused() || showingPrompts())
+        if (!focused() || source != Source::Pad)
             return 125;
+        anchor = {40, 40};
+        anchored = true;
+        if (meaningfulMotion({42, 41}, lastPad + 500) || !meaningfulMotion({140, 40}, lastPad + 500))
+            return 152;
+        SendMessageW(win, WM_LBUTTONDOWN, 0, MAKELPARAM(2, 2));
+        if (focused() || showingPrompts())
+            return 151;
         press(Input::Next);
         press(Input::NextPane);
         if (!on(Pane::Map))
@@ -3015,6 +3058,56 @@ extern "C" int storage_main()
         press(Input::Back);
         if (!choices.entries.empty())
             return 120;
+        // Drive shortcuts must work before a scan and after the map appears.
+        // The test dispatcher records the requested drive without reading it.
+        for (int empty = 0; empty <= 1; ++empty)
+        {
+            if (empty)
+            {
+                dataSet = make_unique<Data>();
+                tv = TypeView{};
+                mapLayer.clear();
+            }
+            page = current = scroll = 0;
+            resetInteraction();
+            driveMask = (1u << 2) | (1u << 3) | (1u << 5);
+            drivesUntil = GetTickCount64() + 60000;
+            draw();
+            auto onDrive = [](int drive) {
+                return focused() && hits[focusHit].action == Drive && hits[focusHit].id == drive;
+            };
+            press(Input::Previous);
+            if (!onDrive(2))
+                return 153;
+            press(Input::Right);
+            if (!onDrive(3))
+                return 154;
+            press(Input::Previous);
+            if (!onDrive(3))
+                return 155;
+            press(Input::Right);
+            if (!onDrive(5))
+                return 156;
+            press(Input::Left);
+            if (!onDrive(3))
+                return 157;
+            auto top = hits[focusHit].r.top;
+            press(Input::Next);
+            if (!focused() || hits[focusHit].r.top <= top)
+                return 158;
+            focusOn(findTarget(Pane::Header, Tab, 0));
+            press(Input::Right);
+            if (!focused() || hits[focusHit].action != Tab || hits[focusHit].id != 1)
+                return 159;
+            press(Input::Left);
+            if (!focused() || hits[focusHit].action != Tab || hits[focusHit].id != 0)
+                return 160;
+            focusOn(findTarget(Pane::Header, Drive, 3));
+            testDrive = -1;
+            press(Input::Accept);
+            if (testDrive != 3)
+                return 161;
+        }
         // One physical press may also arrive from a virtual XInput controller.
         dispatchPad(Input::NextTab, true, 1000);
         dispatchPad(Input::NextTab, false, 1030);

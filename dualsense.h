@@ -129,7 +129,6 @@ struct SonyReader
         if (sonyPrompts && source == Source::Pad)
         {
             choices.close();
-            useSource(Source::Mouse);
             padOwnerUntil = 0;
         }
     }
